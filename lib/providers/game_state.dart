@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,8 @@ class GameState extends ChangeNotifier {
   final AdsService _ads = AdsService();
   final VkSocialService _vk = VkSocialService();
   final Random _rnd = Random();
+
+  static const String _cloudSaveKey = 'rayon90_progress_v1';
 
   VkUserProfile? vkProfile;
 
@@ -50,6 +53,7 @@ class GameState extends ChangeNotifier {
   // Ежедневный бонус (Ночной таксофон)
   bool dailyBonusAvailable = true;
   int dailyStreak = 1;
+  String _lastDailyDate = '';
 
   // Настройки
   bool musicEnabled = true;
@@ -90,6 +94,16 @@ class GameState extends ChangeNotifier {
 
   Future<void> _loadAll() async {
     final prefs = await SharedPreferences.getInstance();
+
+    // 1. Пробуем загрузить сохранение из облака ВКонтакте (не пропадает после очистки кэша)
+    final cloudJson = await _vk.loadCloudData(_cloudSaveKey);
+    if (cloudJson != null && _restoreFromJson(cloudJson)) {
+      await _saveToLocalPrefs(prefs);
+      if (DateTime.now().hour == 0) _incAch('hidden_midnight', 1);
+      return;
+    }
+
+    // 2. Фолбэк на локальные сохранения (если первый запуск или тест вне ВК)
     coins = prefs.getInt('${_prefix}coins') ?? 100;
     tokens = prefs.getInt('${_prefix}tokens') ?? 8;
     maxUnlockedLevel = prefs.getInt('${_prefix}max_lvl') ?? 1;
@@ -121,15 +135,101 @@ class GameState extends ChangeNotifier {
 
     // Проверка ежедневного таксофона
     final today = DateTime.now().toIso8601String().substring(0, 10);
-    final lastClaimDate = prefs.getString('${_prefix}daily_date') ?? '';
+    _lastDailyDate = prefs.getString('${_prefix}daily_date') ?? '';
     dailyStreak = prefs.getInt('${_prefix}daily_streak') ?? 1;
-    dailyBonusAvailable = lastClaimDate != today;
+    dailyBonusAvailable = _lastDailyDate != today;
 
     if (DateTime.now().hour == 0) _incAch('hidden_midnight', 1);
   }
 
-  Future<void> _saveAll() async {
-    final prefs = await SharedPreferences.getInstance();
+  bool _restoreFromJson(String jsonStr) {
+    try {
+      final map = jsonDecode(jsonStr) as Map<String, dynamic>;
+      coins = (map['coins'] as num?)?.toInt() ?? 100;
+      tokens = (map['tokens'] as num?)?.toInt() ?? 8;
+      maxUnlockedLevel = (map['max_lvl'] as num?)?.toInt() ?? 1;
+      hasTracksuit = (map['tracksuit'] as bool?) ?? false;
+      hasBlackCat = (map['black_cat'] as bool?) ?? false;
+      musicEnabled = (map['music'] as bool?) ?? true;
+      soundEnabled = (map['sound'] as bool?) ?? true;
+      vibrationEnabled = (map['vibro'] as bool?) ?? true;
+
+      final perksMap = map['perks'] as Map<String, dynamic>? ?? {};
+      for (final p in PerkType.values) {
+        perkLevels[p] = (perksMap[p.name] as num?)?.toInt() ?? 0;
+      }
+
+      final boostersMap = map['boosters'] as Map<String, dynamic>? ?? {};
+      for (final b in BoosterType.values) {
+        boosterInventory[b] = (boostersMap[b.name] as num?)?.toInt() ?? 1;
+      }
+
+      levelStars.clear();
+      final starsMap = map['stars'] as Map<String, dynamic>? ?? {};
+      starsMap.forEach((k, v) {
+        final lvl = int.tryParse(k);
+        if (lvl != null && v is num) levelStars[lvl] = v.toInt();
+      });
+
+      achProgress.clear();
+      final achProgMap = map['ach_p'] as Map<String, dynamic>? ?? {};
+      for (final a in GameCatalog.achievements) {
+        achProgress[a.id] = (achProgMap[a.id] as num?)?.toInt() ?? 0;
+      }
+
+      achClaimed.clear();
+      final claimedList = map['ach_c'] as List<dynamic>? ?? [];
+      for (final id in claimedList) {
+        if (id is String) achClaimed.add(id);
+      }
+
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      _lastDailyDate = (map['daily_date'] as String?) ?? '';
+      dailyStreak = (map['daily_streak'] as num?)?.toInt() ?? 1;
+      dailyBonusAvailable = _lastDailyDate != today;
+      return true;
+    } catch (e) {
+      debugPrint('[GameState] Ошибка чтения облака ВК: $e');
+      return false;
+    }
+  }
+
+  String _encodeToJson() {
+    // Ограничиваем количество сохраняемых звёзд последними 150 уровнями,
+    // чтобы строка гарантированно укладывалась в лимит VK Storage (4096 байт)
+    final starsStrMap = <String, int>{};
+    final recentKeys = levelStars.keys.toList()..sort();
+    final trimmedKeys = recentKeys.length > 150 ? recentKeys.sublist(recentKeys.length - 150) : recentKeys;
+    for (final k in trimmedKeys) {
+      starsStrMap[k.toString()] = levelStars[k]!;
+    }
+
+    final perksMap = <String, int>{};
+    perkLevels.forEach((k, v) => perksMap[k.name] = v);
+
+    final boostersMap = <String, int>{};
+    boosterInventory.forEach((k, v) => boostersMap[k.name] = v);
+
+    return jsonEncode({
+      'coins': coins,
+      'tokens': tokens,
+      'max_lvl': maxUnlockedLevel,
+      'tracksuit': hasTracksuit,
+      'black_cat': hasBlackCat,
+      'music': musicEnabled,
+      'sound': soundEnabled,
+      'vibro': vibrationEnabled,
+      'perks': perksMap,
+      'boosters': boostersMap,
+      'stars': starsStrMap,
+      'ach_p': achProgress,
+      'ach_c': achClaimed.toList(),
+      'daily_date': _lastDailyDate,
+      'daily_streak': dailyStreak,
+    });
+  }
+
+  Future<void> _saveToLocalPrefs(SharedPreferences prefs) async {
     await prefs.setInt('${_prefix}coins', coins);
     await prefs.setInt('${_prefix}tokens', tokens);
     await prefs.setInt('${_prefix}max_lvl', maxUnlockedLevel);
@@ -138,6 +238,8 @@ class GameState extends ChangeNotifier {
     await prefs.setBool('${_prefix}music', musicEnabled);
     await prefs.setBool('${_prefix}sound', soundEnabled);
     await prefs.setBool('${_prefix}vibro', vibrationEnabled);
+    await prefs.setString('${_prefix}daily_date', _lastDailyDate);
+    await prefs.setInt('${_prefix}daily_streak', dailyStreak);
 
     for (final p in PerkType.values) {
       await prefs.setInt('${_prefix}perk_${p.name}', perkLevels[p] ?? 0);
@@ -154,18 +256,22 @@ class GameState extends ChangeNotifier {
     }
   }
 
+  Future<void> _saveAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _saveToLocalPrefs(prefs);
+    // Дублируем сохранение в облако ВКонтакте (VK Storage)
+    await _vk.saveCloudData(_cloudSaveKey, _encodeToJson());
+  }
+
   /// Забрать ежедневный бонус с Ночного таксофона
   Future<void> claimDailyPayphone() async {
     if (!dailyBonusAvailable) return;
-    final prefs = await SharedPreferences.getInstance();
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    await prefs.setString('${_prefix}daily_date', today);
+    _lastDailyDate = DateTime.now().toIso8601String().substring(0, 10);
 
     coins += 50 * dailyStreak;
     tokens += 2;
     dailyBonusAvailable = false;
     dailyStreak = (dailyStreak % 7) + 1;
-    await prefs.setInt('${_prefix}daily_streak', dailyStreak);
 
     _incAch('payphone_5', 1);
     AudioService().playSfx('sfx_payphone.mp3');
@@ -173,7 +279,7 @@ class GameState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Старт забега с выбранного уровня
+    /// Старт забега с выбранного уровня
   void startRunAtLevel(int level) {
     currentLevel = level;
     final maxSanityBonus = (perkLevels[PerkType.nerves] ?? 0) * 3;
@@ -297,7 +403,7 @@ class GameState extends ChangeNotifier {
     notifyListeners();
   }
 
-    /// Применение карманного артефакта забега
+  /// Применение карманного артефакта забега
   Future<void> usePocketArtifact(PocketArtifact art) async {
     if (isActionLocked || currentCard == null) return;
     pocketArtifacts.removeWhere((a) => a.id == art.id);
@@ -464,7 +570,7 @@ class GameState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Второй шанс за Rewarded-рекламу при поражении
+    /// Второй шанс за Rewarded-рекламу при поражении
   Future<bool> reviveOnBenchWithAd() async {
     if (usedSecondChance) return false;
     final ok = await _ads.showRewarded('revive_bench_$currentLevel');

@@ -23,7 +23,7 @@ class VkSocialService {
   factory VkSocialService() => _instance;
   VkSocialService._internal();
 
-  /// Укажите здесь реальный цифровой ID вашего приложения из кабинета VK для разработчиков
+  /// Реальный цифровой ID вашего приложения из кабинета VK для разработчиков
   static const int vkAppId = 54927488;
 
   static final Random _rnd = Random();
@@ -47,6 +47,40 @@ class VkSocialService {
       debugPrint('[VK] Локальный тест без контейнера ВК: $e');
       return null;
     }
+  }
+
+  /// Сохранение JSON-строки прогресса в облако ВКонтакте (VK Storage)
+  Future<void> saveCloudData(String key, String jsonValue) async {
+    if (!isVkPlatform) return;
+    try {
+      await sendVkBridgeMethod('VKWebAppStorageSet', {
+        'key': key,
+        'value': jsonValue,
+      });
+    } catch (e) {
+      debugPrint('[VK Storage] Ошибка сохранения в облако: $e');
+    }
+  }
+
+  /// Загрузка прогресса из облака ВКонтакте (сохраняется даже после очистки кэша)
+  Future<String?> loadCloudData(String key) async {
+    if (!isVkPlatform) return null;
+    try {
+      final res = await sendVkBridgeMethod('VKWebAppStorageGet', {
+        'keys': [key],
+      });
+      final keysList = res['keys'] as List<dynamic>?;
+      if (keysList != null && keysList.isNotEmpty) {
+        final first = keysList.first;
+        if (first is Map && first['value'] is String) {
+          final val = first['value'] as String;
+          if (val.isNotEmpty) return val;
+        }
+      }
+    } catch (e) {
+      debugPrint('[VK Storage] Ошибка загрузки из облака: $e');
+    }
+    return null;
   }
 
   /// Репост результата на стену ВК через нативное окно VKWebAppShowWallPostBox
