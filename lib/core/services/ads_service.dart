@@ -12,6 +12,7 @@ class AdsService {
   int _runsSinceLastInterstitial = 0;
   DateTime _lastInterstitialTime = DateTime.now();
   bool _isAdShowing = false;
+  String? lastErrorMessage;
 
   static const int interstitialRunsThreshold = 3;
   static const Duration interstitialTimeThreshold = Duration(minutes: 10);
@@ -38,9 +39,14 @@ class AdsService {
       debugPrint('[$platform] Показ Interstitial (забегов: $_runsSinceLastInterstitial)');
 
       if (platform == AppPlatform.vk) {
-        await sendVkBridgeMethod('VKWebAppShowNativeAds', {
+        final check = await sendVkBridgeMethod('VKWebAppCheckNativeAds', {
           'ad_format': 'interstitial',
         });
+        if (check['result'] == true) {
+          await sendVkBridgeMethod('VKWebAppShowNativeAds', {
+            'ad_format': 'interstitial',
+          });
+        }
       } else {
         await Future.delayed(const Duration(seconds: 1));
       }
@@ -49,7 +55,6 @@ class AdsService {
       _lastInterstitialTime = DateTime.now();
     } catch (e) {
       debugPrint('[AdsService] Ошибка или отмена Interstitial: $e');
-      // Сбрасываем таймер/счётчик даже если реклама не подобралась, чтобы не спамить запросами
       _runsSinceLastInterstitial = 0;
       _lastInterstitialTime = DateTime.now();
     } finally {
@@ -61,6 +66,7 @@ class AdsService {
   Future<bool> showRewarded(String placement) async {
     if (_isAdShowing) return false;
     _isAdShowing = true;
+    lastErrorMessage = null;
     await AudioService().pauseForAd();
 
     try {
@@ -68,17 +74,31 @@ class AdsService {
       debugPrint('[$platform] Показ Rewarded: $placement');
 
       if (platform == AppPlatform.vk) {
+        // Официальная проверка наличия ролика перед показом
+        final check = await sendVkBridgeMethod('VKWebAppCheckNativeAds', {
+          'ad_format': 'reward',
+        });
+
+        if (check['result'] != true) {
+          lastErrorMessage = 'Рекламные ролики сейчас недоступны (попробуйте с телефона в приложении ВК)';
+          return false;
+        }
+
         final res = await sendVkBridgeMethod('VKWebAppShowNativeAds', {
           'ad_format': 'reward',
         });
-        return res['result'] == true;
+        if (res['result'] == true) {
+          return true;
+        }
+        lastErrorMessage = 'Просмотр рекламы не завершён';
+        return false;
       }
 
       await Future.delayed(const Duration(seconds: 1));
       return true;
     } catch (e) {
       debugPrint('[AdsService] Ошибка или отмена Rewarded ($placement): $e');
-      // В режиме локальной отладки в обычном Chrome без окна ВК выдаём награду для проверки
+      lastErrorMessage = 'Реклама временно недоступна в этом браузере';
       if (kDebugMode) {
         debugPrint('[Debug] Тестовая награда за рекламу ($placement) одобрена');
         return true;

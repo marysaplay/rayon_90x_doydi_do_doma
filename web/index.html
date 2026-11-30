@@ -2,11 +2,14 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
+  <base href="./">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Район 90-х: Дойди до дома</title>
-  <!-- Полная рабочая ссылка на VK Bridge (неблокирующая загрузка) -->
-  <script src="https://unpkg.com" defer></script>
+
+   <!-- Прямое подключение VK Bridge -->
+<script src="vk_bridge.js"></script>
+
   <style>
     html, body {
       margin: 0;
@@ -58,24 +61,31 @@
   </div>
 
   <script>
-    // Мост для вызова методов VK Bridge из Flutter (dart:js_interop)
+    function initVk() {
+      if (window.vkBridge && !window._vkInited) {
+        window._vkInited = true;
+        window.vkBridge.send('VKWebAppInit').catch(function () {});
+        window.vkBridge.send('VKWebAppDisableSwipeBack').catch(function () {});
+      }
+    }
+
+    initVk();
+
     window.vkBridgeHelper = {
       send: async function (method, paramsJson) {
+        // Ждём до 2 секунд, если резервный скрипт VK Bridge ещё догружается
+        for (var i = 0; i < 20 && !window.vkBridge; i++) {
+          await new Promise(function (r) { setTimeout(r, 100); });
+        }
         if (!window.vkBridge) {
           throw new Error('VK Bridge не найден (локальный тест вне ВК)');
         }
+        initVk();
         const params = paramsJson ? JSON.parse(paramsJson) : {};
         const result = await window.vkBridge.send(method, params);
         return JSON.stringify(result || {});
       }
     };
-
-    window.addEventListener('load', function () {
-      if (window.vkBridge) {
-        window.vkBridge.send('VKWebAppInit');
-        window.vkBridge.send('VKWebAppDisableSwipeBack').catch(function () {});
-      }
-    });
 
     window.addEventListener('flutter-first-frame', function () {
       const loader = document.getElementById('loader');

@@ -327,6 +327,9 @@ class GameState extends ChangeNotifier {
       maxUnlockedLevel = currentLevel + 1;
     }
 
+    // Отсчитываем каждый пройденный уровень: межстраничная реклама сработает ровно раз в 3 уровня (или раз в 10 мин)
+    await _ads.onRunOrStageFinished();
+
     // Если победили Босса (20, 40, 60, 80, 100 или 110, 120...) — открываем подменю Победы
     if (RayonEconomy.isBossLevel(currentLevel)) {
       tokens += 3;
@@ -340,7 +343,6 @@ class GameState extends ChangeNotifier {
 
       isStageVictory = true;
       AudioService().playSfx('sfx_win.mp3');
-      await _ads.onRunOrStageFinished();
     } else {
       currentLevel++;
       _drawCardForLevel(currentLevel);
