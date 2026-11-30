@@ -63,7 +63,7 @@ class AdsService {
     }
   }
 
-  Future<bool> showRewarded(String placement) async {
+    Future<bool> showRewarded(String placement) async {
     if (_isAdShowing) return false;
     _isAdShowing = true;
     lastErrorMessage = null;
@@ -74,23 +74,38 @@ class AdsService {
       debugPrint('[$platform] Показ Rewarded: $placement');
 
       if (platform == AppPlatform.vk) {
-        // Официальная проверка наличия ролика перед показом
-        final check = await sendVkBridgeMethod('VKWebAppCheckNativeAds', {
-          'ad_format': 'reward',
-        });
-
-        if (check['result'] != true) {
-          lastErrorMessage = 'Рекламные ролики сейчас недоступны (попробуйте с телефона в приложении ВК)';
-          return false;
+        // 1. Пробуем официальную проверку и показ видео за вознаграждение (reward)
+        try {
+          final check = await sendVkBridgeMethod('VKWebAppCheckNativeAds', {
+            'ad_format': 'reward',
+          });
+          if (check['result'] == true) {
+            final res = await sendVkBridgeMethod('VKWebAppShowNativeAds', {
+              'ad_format': 'reward',
+            });
+            if (res['result'] == true) {
+              return true;
+            }
+          }
+        } catch (e) {
+          debugPrint('[AdsService] Reward видео недоступно ($e), пробуем Interstitial фолбэк...');
         }
 
-        final res = await sendVkBridgeMethod('VKWebAppShowNativeAds', {
-          'ad_format': 'reward',
-        });
-        if (res['result'] == true) {
-          return true;
+        // 2. Фолбэк для ПК и браузеров без видеорекламы: показываем полноэкранную рекламу (interstitial)
+        try {
+          final fallbackRes = await sendVkBridgeMethod('VKWebAppShowNativeAds', {
+            'ad_format': 'interstitial',
+          });
+          if (fallbackRes['result'] == true) {
+            _runsSinceLastInterstitial = 0;
+            _lastInterstitialTime = DateTime.now();
+            return true;
+          }
+        } catch (e) {
+          debugPrint('[AdsService] Interstitial фолбэк тоже не сработал: $e');
         }
-        lastErrorMessage = 'Просмотр рекламы не завершён';
+
+        lastErrorMessage = 'Реклама временно недоступна (попробуйте с телефона в приложении ВК)';
         return false;
       }
 
@@ -110,3 +125,4 @@ class AdsService {
     }
   }
 }
+
