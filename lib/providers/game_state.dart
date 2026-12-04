@@ -95,8 +95,14 @@ class GameState extends ChangeNotifier {
   int get _effectiveDifficultyLevel =>
       isEndlessMode ? (80 + endlessWave * 2) : currentLevel;
 
-  Future<void> init() async {
-    vkProfile = await _vk.initAndAuthVk();
+    Future<void> init() async {
+    try {
+      vkProfile = await _vk
+          .initAndAuthVk()
+          .timeout(const Duration(milliseconds: 800));
+    } catch (_) {
+      vkProfile = null;
+    }
     await _loadAll();
     await AudioService().init(
       music: musicEnabled,
@@ -108,7 +114,13 @@ class GameState extends ChangeNotifier {
   }
 
   Future<void> loginWithVk() async {
-    vkProfile = await _vk.initAndAuthVk();
+    try {
+      vkProfile = await _vk
+          .initAndAuthVk()
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      vkProfile = null;
+    }
     await _loadAll();
     await AudioService().setMusicEnabled(musicEnabled);
     AudioService().setSoundEnabled(soundEnabled);
@@ -118,12 +130,19 @@ class GameState extends ChangeNotifier {
   Future<void> _loadAll() async {
     final prefs = await SharedPreferences.getInstance();
 
-    final cloudJson = await _vk.loadCloudData(_cloudSaveKey);
+    String? cloudJson;
+    try {
+      cloudJson = await _vk
+          .loadCloudData(_cloudSaveKey)
+          .timeout(const Duration(milliseconds: 800));
+    } catch (_) {}
+
     if (cloudJson != null && _restoreFromJson(cloudJson)) {
       await _saveToLocalPrefs(prefs);
       if (DateTime.now().hour == 0) _incAch('hidden_midnight', 1);
       return;
     }
+
 
     coins = prefs.getInt('${_prefix}coins') ?? 100;
     tokens = prefs.getInt('${_prefix}tokens') ?? 8;
