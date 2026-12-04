@@ -2,13 +2,13 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <base href="./">
+  <base href="$FLUTTER_BASE_HREF">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Район 90-х: Дойди до дома</title>
 
-   <!-- Прямое подключение VK Bridge -->
-<script src="vk_bridge.js"></script>
+  <!-- Прямое подключение VK Bridge -->
+  <script src="vk_bridge.js"></script>
 
   <style>
     html, body {
@@ -17,7 +17,7 @@
       width: 100%;
       height: 100dvh;
       overflow: hidden;
-      background-color: #12171D;
+      background-color: #0E1218;
       touch-action: manipulation;
       -webkit-user-select: none;
       user-select: none;
@@ -30,33 +30,35 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: #12171D;
-      color: #A5D6A7;
+      background: #0E1218;
+      color: #FBBF24;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       z-index: 9999;
       padding: 20px;
       text-align: center;
+      transition: opacity 0.25s ease-out;
     }
-    .neon-sign {
-      background: #1B3B2B;
-      border: 3px solid #69F0AE;
-      border-radius: 12px;
-      padding: 14px 22px;
-      color: #FFFFFF;
-      font-weight: 800;
-      font-size: 19px;
-      box-shadow: 0 0 18px rgba(105, 240, 174, 0.35);
-      margin-bottom: 12px;
+    .retro-sign {
+      background: #141923;
+      border: 1.5px solid #D99B26;
+      border-radius: 16px;
+      padding: 16px 24px;
+      color: #F8FAFC;
+      font-weight: 900;
+      font-size: 18px;
+      letter-spacing: 0.6px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+      margin-bottom: 14px;
     }
     .sub {
       font-size: 13px;
-      color: #B0BEC5;
+      color: #94A3B8;
     }
   </style>
 </head>
 <body oncontextmenu="return false;">
   <div id="loader">
-    <div class="neon-sign">РАЙОН 90-х: ДОЙДИ ДО ДОМА</div>
+    <div class="retro-sign">РАЙОН 90-х: ДОЙДИ ДО ДОМА</div>
     <div class="sub">Спускаемся в подземный переход и проверяем батарейки в фонарике...</div>
   </div>
 
@@ -73,12 +75,11 @@
 
     window.vkBridgeHelper = {
       send: async function (method, paramsJson) {
-        // Ждём до 2 секунд, если резервный скрипт VK Bridge ещё догружается
-        for (var i = 0; i < 20 && !window.vkBridge; i++) {
-          await new Promise(function (r) { setTimeout(r, 100); });
+        for (var i = 0; i < 6 && !window.vkBridge; i++) {
+          await new Promise(function (r) { setTimeout(r, 50); });
         }
         if (!window.vkBridge) {
-          throw new Error('VK Bridge не найден (локальный тест вне ВК)');
+          throw new Error('VK Bridge не найден');
         }
         initVk();
         const params = paramsJson ? JSON.parse(paramsJson) : {};
@@ -89,7 +90,10 @@
 
     window.addEventListener('flutter-first-frame', function () {
       const loader = document.getElementById('loader');
-      if (loader) loader.remove();
+      if (loader) {
+        loader.style.opacity = '0';
+        setTimeout(function () { loader.remove(); }, 260);
+      }
     });
   </script>
   <script src="flutter_bootstrap.js" async></script>
