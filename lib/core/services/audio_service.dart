@@ -17,22 +17,31 @@ class AudioService with WidgetsBindingObserver {
 
   bool musicEnabled = true;
   bool soundEnabled = true;
+  double musicVolume = 0.6;
+  double soundVolume = 0.85;
 
-  Future<void> init({required bool music, required bool sound}) async {
+  Future<void> init({
+    required bool music,
+    required bool sound,
+    double musicVol = 0.6,
+    double soundVol = 0.85,
+  }) async {
     if (_initialized) return;
     _initialized = true;
     musicEnabled = music;
     soundEnabled = sound;
+    musicVolume = musicVol.clamp(0.0, 1.0);
+    soundVolume = soundVol.clamp(0.0, 1.0);
 
     WidgetsBinding.instance.addObserver(this);
     await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
-    await _bgmPlayer.setVolume(0.32);
+    await _bgmPlayer.setVolume(musicVolume * 0.5);
     await _sfxPlayer.setReleaseMode(ReleaseMode.stop);
-    await _sfxPlayer.setVolume(0.8);
+    await _sfxPlayer.setVolume(soundVolume);
 
     if (!kIsWeb) {
       _safariUnlocked = true;
-      if (musicEnabled) await _startBgm();
+      if (musicEnabled && musicVolume > 0.01) await _startBgm();
     }
   }
 
@@ -40,24 +49,30 @@ class AudioService with WidgetsBindingObserver {
   Future<void> unlockOnFirstTap() async {
     if (_safariUnlocked) return;
     _safariUnlocked = true;
-    if (musicEnabled && !_isAdMuted && !_isInBackground) {
+    if (musicEnabled && musicVolume > 0.01 && !_isAdMuted && !_isInBackground) {
       await _startBgm();
     }
   }
 
   Future<void> _startBgm() async {
     try {
+      await _bgmPlayer.setVolume(musicVolume * 0.5);
       await _bgmPlayer.play(AssetSource('audio/bgm_night_transition.mp3'));
     } catch (_) {
       _safariUnlocked = false;
     }
   }
 
+  Future<void> playClick() => playSfx('sfx_card_flip.mp3');
+
   Future<void> playSfx(String fileName) async {
-    if (!soundEnabled || _isAdMuted || _isInBackground) return;
+    if (!soundEnabled || soundVolume <= 0.01 || _isAdMuted || _isInBackground) {
+      return;
+    }
     if (kIsWeb && !_safariUnlocked) return;
     try {
       await _sfxPlayer.stop();
+      await _sfxPlayer.setVolume(soundVolume);
       await _sfxPlayer.play(AssetSource('audio/$fileName'));
     } catch (_) {}
   }
@@ -72,13 +87,40 @@ class AudioService with WidgetsBindingObserver {
 
   Future<void> resumeAfterAd() async {
     _isAdMuted = false;
-    if (musicEnabled && !_isInBackground && _safariUnlocked) {
+    if (musicEnabled &&
+        musicVolume > 0.01 &&
+        !_isInBackground &&
+        _safariUnlocked) {
       try {
         await _bgmPlayer.resume();
       } catch (_) {
         await _startBgm();
       }
     }
+  }
+
+  Future<void> setMusicVolume(double volume) async {
+    musicVolume = volume.clamp(0.0, 1.0);
+    musicEnabled = musicVolume > 0.01;
+    try {
+      await _bgmPlayer.setVolume(musicVolume * 0.5);
+      if (!musicEnabled) {
+        await _bgmPlayer.pause();
+      } else if (!_isAdMuted && !_isInBackground && _safariUnlocked) {
+        await _bgmPlayer.resume();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setSoundVolume(double volume) async {
+    soundVolume = volume.clamp(0.0, 1.0);
+    soundEnabled = soundVolume > 0.01;
+    try {
+      await _sfxPlayer.setVolume(soundVolume);
+      if (!soundEnabled) {
+        await _sfxPlayer.stop();
+      }
+    } catch (_) {}
   }
 
   Future<void> setMusicEnabled(bool value) async {
@@ -106,7 +148,10 @@ class AudioService with WidgetsBindingObserver {
       _sfxPlayer.stop();
     } else if (state == AppLifecycleState.resumed) {
       _isInBackground = false;
-      if (musicEnabled && !_isAdMuted && _safariUnlocked) {
+      if (musicEnabled &&
+          musicVolume > 0.01 &&
+          !_isAdMuted &&
+          _safariUnlocked) {
         _bgmPlayer.resume();
       }
     }

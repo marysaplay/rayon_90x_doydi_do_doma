@@ -1,15 +1,24 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/data/game_catalog.dart';
 import '../../core/economy/rayon_economy.dart';
 import '../../core/models/game_models.dart';
+import '../../core/services/audio_service.dart';
 import '../../core/services/platform_store.dart';
 import '../../core/ui/adaptive_wrapper.dart';
 import '../../providers/game_state.dart';
+import '../widgets/currency_bar.dart';
 import '../widgets/submenus_dialogs.dart';
+import '../widgets/tutorial_overlay.dart';
 
 class GameScreen extends StatefulWidget {
-  const GameScreen({super.key});
+  final bool isFirstTutorial;
+
+  const GameScreen({
+    super.key,
+    this.isFirstTutorial = false,
+  });
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -17,6 +26,21 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> {
   bool _dialogOpened = false;
+
+  late bool _showTutorial;
+  int _tutorialStep = 0;
+
+  final GlobalKey _statsBarKey = GlobalKey();
+  final GlobalKey _firstActionKey = GlobalKey();
+  final GlobalKey _firstBoosterKey = GlobalKey();
+  final GlobalKey _secondBoosterKey = GlobalKey();
+  final GlobalKey _thirdBoosterKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _showTutorial = widget.isFirstTutorial;
+  }
 
   String _getBgForLocation(int locIdx) {
     switch (locIdx) {
@@ -33,17 +57,19 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
-  Widget _buildAssetIcon(String assetPath, String fallbackEmoji, double size) {
-    return Image.asset(
-      assetPath,
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) => Text(
-        fallbackEmoji,
-        style: TextStyle(fontSize: size * 0.8),
-      ),
-    );
+  void _advanceTutorial() {
+    if (!_showTutorial) return;
+    if (_tutorialStep < 4) {
+      setState(() => _tutorialStep++);
+    } else {
+      _finishTutorial();
+    }
+  }
+
+  void _finishTutorial() {
+    if (!_showTutorial) return;
+    setState(() => _showTutorial = false);
+    context.read<GameState>().completeTutorial();
   }
 
   @override
@@ -54,6 +80,7 @@ class _GameScreenState extends State<GameScreen> {
     if ((state.isStageVictory || state.isRunDefeat) && !_dialogOpened) {
       _dialogOpened = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         if (state.isStageVictory) {
           showDialog(
             context: context,
@@ -63,7 +90,8 @@ class _GameScreenState extends State<GameScreen> {
                 _dialogOpened = false;
                 state.startRunAtLevel(state.currentLevel + 1);
               },
-              onExitToMenu: () => Navigator.of(context).popUntil((r) => r.isFirst),
+              onExitToMenu: () =>
+                  Navigator.of(context).popUntil((r) => r.isFirst),
             ),
           );
         } else {
@@ -73,18 +101,25 @@ class _GameScreenState extends State<GameScreen> {
             builder: (_) => DefeatSubmenuDialog(
               onRestart: () {
                 _dialogOpened = false;
-                state.startRunAtLevel(1);
+                state.startRunAtLevel(state.isEndlessMode ? 101 : 1);
               },
-              onExitToMenu: () => Navigator.of(context).popUntil((r) => r.isFirst),
+              onExitToMenu: () =>
+                  Navigator.of(context).popUntil((r) => r.isFirst),
             ),
           ).then((_) {
-            if (!state.isRunDefeat) _dialogOpened = false;
+            if (mounted && !state.isRunDefeat) _dialogOpened = false;
           });
         }
       });
     }
 
-    final locIdx = RayonEconomy.getLocationIndex(state.currentLevel);
+    final locIdx = state.isEndlessMode
+        ? (state.activeLocationIndex + 1)
+        : RayonEconomy.getLocationIndex(state.currentLevel);
+
+    final headerTitle = state.isEndlessMode
+        ? 'Волна ${state.endlessWave}'
+        : 'Шаг ${state.currentLevel} / 100';
 
     return PopScope(
       canPop: false,
@@ -92,404 +127,478 @@ class _GameScreenState extends State<GameScreen> {
         if (!didPop) _openPause(context, state);
       },
       child: GameSafeScaffold(
-        backgroundColor: const Color(0xFF12171D),
+        backgroundColor: const Color(0xFF0E1218),
         backgroundAsset: _getBgForLocation(locIdx),
-        child: Column(
+        child: Stack(
           children: [
-            // 1. Верхний HUD (Пауза | Локация и Шаг | Монеты)
-            Row(
-              children: [
-                GestureDetector(
-                  onTap: () => _openPause(context, state),
-                  child: Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E262E),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFF455A64)),
-                    ),
-                    child: const Icon(Icons.pause, color: Colors.white, size: 19),
-                  ),
+            // Мягкое размытие и затемнение фона, чтобы персонаж не сливался со стенами
+            Positioned.fill(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 3.5, sigmaY: 3.5),
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.25),
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E262E),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFF455A64)),
-                    ),
-                    child: Text(
-                      '${RayonEconomy.getLocationName(state.currentLevel)} • Шаг ${state.currentLevel}',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E262E),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFF455A64)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+              ),
+            ),
+
+            // Основной игровой интерфейс с отступом снизу
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(
+                children: [
+                  // 1. Верхний HUD: Пауза | Короткий счётчик шага | Валюта с плюсиками
+                  Row(
                     children: [
-                      _buildAssetIcon('assets/images/ui/currency_coins.webp', '🪙', 16),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${state.coins}',
-                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFFFFD54F)),
+                      GestureDetector(
+                        onTap: () {
+                          AudioService().playClick();
+                          _openPause(context, state);
+                        },
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFF141923).withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFF333D4F),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.pause_rounded,
+                            color: Color(0xFFFBBF24),
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFF141923).withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: state.isEndlessMode
+                                  ? const Color(0xFF8B5CF6)
+                                  : const Color(0xFF333D4F),
+                              width: 1.4,
+                            ),
+                          ),
+                          child: Center(
+                            child: Text(
+                              headerTitle,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      CurrencyBar(
+                        showPlus: true,
+                        compact: true,
+                        onCoinsTap: () => showDialog(
+                          context: context,
+                          builder: (_) =>
+                              const ShopSubmenuDialog(initialTab: 1),
+                        ),
+                        onTokensTap: () => showDialog(
+                          context: context,
+                          builder: (_) =>
+                              const ShopSubmenuDialog(initialTab: 0),
+                        ),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
+                  const SizedBox(height: 6),
 
-            // 2. Шкалы выживания (Рассудок и Силы с .webp иконками)
-            Row(
-              children: [
-                Expanded(
-                  child: _statBar(
-                    iconPath: 'assets/images/ui/icon_sanity.webp',
-                    fallbackEmoji: '🧠',
-                    label: 'Рассудок',
-                    val: state.sanity,
-                    barColor: Colors.cyanAccent,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _statBar(
-                    iconPath: 'assets/images/ui/icon_stamina.webp',
-                    fallbackEmoji: '👟',
-                    label: 'Силы',
-                    val: state.stamina,
-                    barColor: Colors.lightGreenAccent,
-                  ),
-                ),
-              ],
-            ),
-
-            if (state.currentLevel > 100) ...[
-              const SizedBox(height: 4),
-              Text(
-                RayonEconomy.getEndlessModifier(state.currentLevel),
-                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFFFFD54F)),
-              ),
-            ],
-            const SizedBox(height: 8),
-
-                        // 3. Карточка встречи
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                child: card == null
-                    ? const SizedBox.shrink()
-                    : Container(
-                        key: ValueKey('${card.id}_${state.currentLevel}'),
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E262E).withValues(alpha: 0.94),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: card.isBoss ? const Color(0xFFFF5252) : const Color(0xFF69F0AE),
-                            width: card.isBoss ? 2.5 : 1.5,
+                  // 2. Шкалы выживания (Рассудок и Силы)
+                  Container(
+                    key: _statsBarKey,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _StatBarCard(
+                            icon: Icons.psychology_rounded,
+                            label: 'Рассудок',
+                            value: state.sanity,
+                            accentColor: const Color(0xFF38BDF8),
                           ),
                         ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: card.isBoss ? const Color(0xFFC94A4A) : const Color(0xFF141A20),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                card.name,
-                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white),
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 6),
-                                child: Image.asset(
-                                  card.assetPath,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => Center(
-                                    child: Text(card.emoji, style: const TextStyle(fontSize: 64)),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF141A20),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                card.replica,
-                                style: const TextStyle(fontSize: 12.5, color: Colors.white, height: 1.25),
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 6),
-
-            // 4. Карманные артефакты забега (с .webp картинками из items/)
-            if (state.pocketArtifacts.isNotEmpty) ...[
-              SizedBox(
-                height: 32,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: state.pocketArtifacts.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 6),
-                  itemBuilder: (_, idx) {
-                    final art = state.pocketArtifacts[idx];
-                    final isMatch = card?.solveArtifactId == art.id;
-                    return GestureDetector(
-                      onTap: () => state.usePocketArtifact(art),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        decoration: BoxDecoration(
-                          color: isMatch ? const Color(0xFFD9822B) : const Color(0xFF263238),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: isMatch ? Colors.yellowAccent : Colors.white30),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildAssetIcon(art.assetPath, art.emoji, 18),
-                            const SizedBox(width: 5),
-                            Text(
-                              '${art.name}${isMatch ? " (Козырь!)" : ""}',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 6),
-            ],
-
-            // 5. 3 кнопки действий (Договориться / Втащить / Убежать)
-            if (card != null) ...[
-              _actionChoiceBtn(
-                state: state,
-                action: RouteAction.negotiate,
-                iconPath: 'assets/images/ui/perk_speech.webp',
-                fallbackEmoji: '🗣️',
-                prefix: 'Договориться',
-                subtitle: card.negotiateText,
-                color: const Color(0xFF2B6CB0),
-              ),
-              const SizedBox(height: 5),
-              _actionChoiceBtn(
-                state: state,
-                action: RouteAction.fight,
-                iconPath: 'assets/images/ui/perk_fist.webp',
-                fallbackEmoji: '🥊',
-                prefix: 'Втащить',
-                subtitle: card.fightText,
-                color: const Color(0xFFC94A4A),
-              ),
-              const SizedBox(height: 5),
-              _actionChoiceBtn(
-                state: state,
-                action: RouteAction.run,
-                iconPath: 'assets/images/ui/perk_abibas.webp',
-                fallbackEmoji: '🏃',
-                prefix: 'Убежать',
-                subtitle: card.runText,
-                color: const Color(0xFF2E6F40),
-              ),
-            ],
-            const SizedBox(height: 8),
-
-                        // 6. Нижняя панель бустеров (с .webp картинками и явной ценой для модерации ВК)
-            Row(
-              children: GameCatalog.boosters.map((b) {
-                final stock = state.boosterInventory[b.type] ?? 0;
-                final priceLabel = PlatformStoreService.formatBoosterPrice(b);
-                final isBuying = state.purchasingProductId == b.id;
-
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: SizedBox(
-                      height: 46,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: stock > 0 ? const Color(0xFF37474F) : const Color(0xFFD9822B),
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: const BorderSide(color: Color(0xFFFFD54F), width: 1),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _StatBarCard(
+                            icon: Icons.bolt_rounded,
+                            label: 'Силы',
+                            value: state.stamina,
+                            accentColor: const Color(0xFF34D399),
                           ),
                         ),
-                        onPressed: isBuying ? null : () => state.useOrBuyBooster(b),
-                        child: isBuying
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        _buildAssetIcon(b.assetPath, b.emoji, 18),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          b.name,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 1),
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      stock > 0 ? 'Запас: $stock ($priceLabel)' : priceLabel,
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xFFFFD54F),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
+                      ],
                     ),
                   ),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
-  Widget _statBar({
-    required String iconPath,
-    required String fallbackEmoji,
-    required String label,
-    required int val,
-    required Color barColor,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E262E),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF37474F)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildAssetIcon(iconPath, fallbackEmoji, 14),
-                  const SizedBox(width: 4),
-                  Text(label, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                  if (state.isEndlessMode && state.bestEndlessWave > 0) ...[
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2E1065).withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: const Color(0xFFFBBF24).withValues(alpha: 0.5),
+                        ),
+                      ),
+                                            child: Text(
+                        'Личный рекорд: ${state.bestEndlessWave} волн',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFFFBBF24),
+                        ),
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 6),
+
+                  // 3. Крупный персонаж + артефакты в углу + единый бабл (Имя + Реплика)
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 240),
+                      child: card == null
+                          ? const SizedBox.shrink()
+                          : Column(
+                              key: ValueKey(
+                                  '${card.id}_${state.currentLevel}_${state.endlessWave}'),
+                              children: [
+                                Expanded(
+                                  child: Stack(
+                                    alignment: Alignment.bottomCenter,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Image.asset(
+                                          card.assetPath,
+                                          fit: BoxFit.contain,
+                                          errorBuilder: (_, __, ___) => Center(
+                                            child: Text(
+                                              card.emoji,
+                                              style:
+                                                  const TextStyle(fontSize: 84),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      if (state.pocketArtifacts.isNotEmpty)
+                                        Positioned(
+                                          right: 0,
+                                          top: 4,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: state.pocketArtifacts
+                                                .map((art) {
+                                              final isMatch =
+                                                  card.solveArtifactId ==
+                                                      art.id;
+                                              return Padding(
+                                                padding: const EdgeInsets.only(
+                                                    bottom: 6),
+                                                child: GestureDetector(
+                                                  onTap: () => state
+                                                      .usePocketArtifact(art),
+                                                  child: Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 6),
+                                                    decoration: BoxDecoration(
+                                                      gradient: isMatch
+                                                          ? const LinearGradient(
+                                                              colors: [
+                                                                Color(
+                                                                    0xFFFBBF24),
+                                                                Color(
+                                                                    0xFFD97706),
+                                                              ],
+                                                            )
+                                                          : null,
+                                                      color: isMatch
+                                                          ? null
+                                                          : const Color(
+                                                                  0xFF141923)
+                                                              .withValues(
+                                                                  alpha: 0.92),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              12),
+                                                      border: Border.all(
+                                                        color: isMatch
+                                                            ? const Color(
+                                                                0xFFFEF3C7)
+                                                            : const Color(
+                                                                0xFFD99B26),
+                                                      ),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Icon(
+                                                          Icons
+                                                              .auto_awesome_rounded,
+                                                          size: 14,
+                                                          color: isMatch
+                                                              ? const Color(
+                                                                  0xFF141923)
+                                                              : const Color(
+                                                                  0xFFFBBF24),
+                                                        ),
+                                                        const SizedBox(
+                                                            width: 4),
+                                                        Text(
+                                                          art.name,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            color: isMatch
+                                                                ? const Color(
+                                                                    0xFF141923)
+                                                                : Colors.white,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              );
+                                            }).toList(),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+
+                                                                // Единый бабл: Имя + реплика
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF141923)
+                                        .withValues(alpha: 0.94),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: card.isBoss
+                                          ? const Color(0xFFF87171)
+                                          : const Color(0xFFD99B26)
+                                              .withValues(alpha: 0.65),
+                                      width: 1.3,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          if (card.isBoss) ...[
+                                            const Icon(
+                                              Icons
+                                                  .local_fire_department_rounded,
+                                              color: Color(0xFFF87171),
+                                              size: 14,
+                                            ),
+                                            const SizedBox(width: 4),
+                                          ],
+                                          Flexible(
+                                            child: Text(
+                                              card.name,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w900,
+                                                color: card.isBoss
+                                                    ? const Color(0xFFF87171)
+                                                    : const Color(0xFFFBBF24),
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        card.replica,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFFF8FAFC),
+                                          height: 1.25,
+                                        ),
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 6),
+
+                  // 4. Три компактные карточки выбора (Договориться / Втащить / Убежать)
+                  if (card != null) ...[
+                    Container(
+                      key: _firstActionKey,
+                      child: _ActionChoiceCard(
+                        state: state,
+                        action: RouteAction.negotiate,
+                        icon: Icons.record_voice_over_rounded,
+                        title: 'Договориться',
+                        subtitle: card.negotiateText,
+                        accentColor: const Color(0xFF38BDF8),
+                        onAfterTap: () {
+                          if (_showTutorial && _tutorialStep == 1) {
+                            _advanceTutorial();
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    _ActionChoiceCard(
+                      state: state,
+                      action: RouteAction.fight,
+                      icon: Icons.sports_mma_rounded,
+                      title: 'Втащить',
+                      subtitle: card.fightText,
+                      accentColor: const Color(0xFFF87171),
+                    ),
+                    const SizedBox(height: 5),
+                    _ActionChoiceCard(
+                      state: state,
+                      action: RouteAction.run,
+                      icon: Icons.directions_run_rounded,
+                      title: 'Убежать',
+                      subtitle: card.runText,
+                      accentColor: const Color(0xFF34D399),
+                    ),
+                  ],
+
+                  const SizedBox(height: 6),
+
+                  // 5. Нижняя панель тактических бустеров
+                  Row(
+                    children: List.generate(GameCatalog.boosters.length, (idx) {
+                      final b = GameCatalog.boosters[idx];
+                      final stock = state.boosterInventory[b.type] ?? 0;
+                      final priceLabel =
+                          PlatformStoreService.formatBoosterPrice(b);
+                      final isBuying = state.purchasingProductId == b.id;
+
+                      return Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            left: idx == 0 ? 0 : 4,
+                            right: idx == GameCatalog.boosters.length - 1
+                                ? 0
+                                : 4,
+                          ),
+                          child: Container(
+                            key: idx == 0
+                                ? _firstBoosterKey
+                                : (idx == 1
+                                    ? _secondBoosterKey
+                                    : _thirdBoosterKey),
+                            child: _BoosterSlotCard(
+                              booster: b,
+                              stock: stock,
+                              priceLabel: priceLabel,
+                              isBuying: isBuying,
+                              onTap: isBuying
+                                  ? null
+                                  : () async {
+                                      await state.useOrBuyBooster(b);
+                                    },
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
                 ],
               ),
-              Text('$val%', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: barColor)),
-            ],
-          ),
-          const SizedBox(height: 3),
-          LinearProgressIndicator(
-            value: (val / 100).clamp(0.0, 1.0),
-            minHeight: 5,
-            backgroundColor: Colors.black38,
-            color: val <= 25 ? Colors.redAccent : barColor,
-          ),
-        ],
-      ),
-    );
-  }
+            ),
 
-  Widget _actionChoiceBtn({
-    required GameState state,
-    required RouteAction action,
-    required String iconPath,
-    required String fallbackEmoji,
-    required String prefix,
-    required String subtitle,
-    required Color color,
-  }) {
-    final perkType = action == RouteAction.negotiate
-        ? PerkType.speech
-        : (action == RouteAction.fight ? PerkType.fist : PerkType.sneakers);
-    final pct = (RayonEconomy.calculateSuccessChance(
-              level: state.currentLevel,
-              action: action,
-              perkLevel: state.perkLevels[perkType] ?? 0,
-              sanity: state.sanity,
-              stamina: state.stamina,
-              hasTracksuit: state.hasTracksuit,
-            ) *
-            100)
-        .round();
-
-    final pctHint = state.flashlightActiveOnCard ? ' [$pct%]' : '';
-
-    return SizedBox(
-      width: double.infinity,
-      height: 38,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: color,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-        onPressed: state.isActionLocked ? null : () => state.performAction(action),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildAssetIcon(iconPath, fallbackEmoji, 18),
-              const SizedBox(width: 6),
-              Text(
-                '$prefix$pctHint: $subtitle',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
-                maxLines: 1,
+            // 6. Пошаговый интерактивный туториал (5 шагов)
+            if (_showTutorial)
+              Positioned.fill(
+                child: TutorialOverlay(
+                  currentStepIndex: _tutorialStep,
+                  onNextStep: _advanceTutorial,
+                  onSkip: _finishTutorial,
+                  steps: [
+                    TutorialStepData(
+                      targetKey: _statsBarKey,
+                      title: 'Следи за нервами и силами',
+                      description:
+                          'Если Рассудок или Силы упадут до нуля — забег прервётся. Береги их в ночных встречах!',
+                      icon: Icons.favorite_rounded,
+                      requireTargetTap: false,
+                    ),
+                    TutorialStepData(
+                      targetKey: _firstBoosterKey,
+                      title: 'Подсвети шансы Фонариком',
+                      description:
+                          'Нажми на «Фонарик» внизу — он бесплатно покажет точный процент успеха для каждого варианта.',
+                      icon: Icons.flashlight_on_rounded,
+                      requireTargetTap: true,
+                      onTargetTap: () => state.activateTutorialFlashlight(),
+                    ),
+                    TutorialStepData(
+                      targetKey: _secondBoosterKey,
+                      title: 'Чеснок — запасной выход',
+                      description:
+                          '«Чеснок» мгновенно отпугивает любого прохожего или босса без проверки шансов.',
+                      icon: Icons.shield_rounded,
+                      requireTargetTap: false,
+                    ),
+                    TutorialStepData(
+                      targetKey: _thirdBoosterKey,
+                      title: 'Тархун — глоток сил',
+                      description:
+                          '«Тархун» восстанавливает +40% Рассудка и Сил, если дела совсем плохи.',
+                      icon: Icons.local_drink_rounded,
+                      requireTargetTap: false,
+                    ),
+                    TutorialStepData(
+                      targetKey: _firstActionKey,
+                      title: 'Время сделать ход!',
+                                            description:
+                          'Теперь видны все шансы. Нажми «Договориться» (или выбери любой вариант), чтобы продолжить путь!',
+                      icon: Icons.record_voice_over_rounded,
+                      requireTargetTap: true,
+                      onTargetTap: () =>
+                          state.performAction(RouteAction.negotiate),
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -502,10 +611,370 @@ class _GameScreenState extends State<GameScreen> {
       builder: (_) => PauseSubmenuDialog(
         onRestart: () {
           _dialogOpened = false;
-          state.startRunAtLevel(1);
+          state.startRunAtLevel(state.isEndlessMode ? 101 : 1);
         },
         onExitToMenu: () => Navigator.of(context).popUntil((r) => r.isFirst),
       ),
+    );
+  }
+}
+
+class _StatBarCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final int value;
+  final Color accentColor;
+
+  const _StatBarCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.accentColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isLow = value <= 25;
+    final activeColor = isLow ? const Color(0xFFF87171) : accentColor;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF141923).withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isLow
+              ? const Color(0xFFF87171).withValues(alpha: 0.7)
+              : const Color(0xFF333D4F),
+          width: 1.3,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: activeColor, size: 15),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFE2E8F0),
+                  ),
+                ),
+              ),
+              Text(
+                '$value%',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w900,
+                  color: activeColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: (value / 100).clamp(0.0, 1.0),
+              minHeight: 5,
+              backgroundColor: const Color(0xFF0D1117),
+              valueColor: AlwaysStoppedAnimation<Color>(activeColor),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionChoiceCard extends StatelessWidget {
+  final GameState state;
+  final RouteAction action;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color accentColor;
+  final VoidCallback? onAfterTap;
+
+  const _ActionChoiceCard({
+    required this.state,
+    required this.action,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.accentColor,
+    this.onAfterTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final perkType = action == RouteAction.negotiate
+        ? PerkType.speech
+        : (action == RouteAction.fight ? PerkType.fist : PerkType.sneakers);
+
+    final diffLvl = state.isEndlessMode
+        ? (80 + state.endlessWave * 2)
+        : state.currentLevel;
+
+    final pct = (RayonEconomy.calculateSuccessChance(
+              level: diffLvl,
+              action: action,
+              perkLevel: state.perkLevels[perkType] ?? 0,
+              sanity: state.sanity,
+              stamina: state.stamina,
+              hasTracksuit: state.hasTracksuit,
+            ) *
+            100)
+        .round();
+
+    return GestureDetector(
+      onTap: state.isActionLocked
+          ? null
+          : () async {
+              await state.performAction(action);
+              onAfterTap?.call();
+            },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(
+          color: const Color(0xFF141923).withValues(alpha: 0.95),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: accentColor.withValues(alpha: 0.55),
+            width: 1.4,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(icon, color: accentColor, size: 18),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w900,
+                          color: accentColor,
+                        ),
+                      ),
+                      if (state.flashlightActiveOnCard) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFBBF24)
+                                .withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: const Color(0xFFFBBF24),
+                              width: 1,
+                            ),
+                          ),
+                          child: Text(
+                            '$pct%',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFFBBF24),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFFE2E8F0),
+                      height: 1.2,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BoosterSlotCard extends StatelessWidget {
+  final BoosterItem booster;
+  final int stock;
+  final String priceLabel;
+  final bool isBuying;
+  final VoidCallback? onTap;
+
+  const _BoosterSlotCard({
+    required this.booster,
+    required this.stock,
+    required this.priceLabel,
+    required this.isBuying,
+    this.onTap,
+  });
+
+  IconData _iconForType(BoosterType type) {
+    switch (type) {
+      case BoosterType.flashlight:
+        return Icons.flashlight_on_rounded;
+      case BoosterType.garlic:
+        return Icons.shield_rounded;
+      case BoosterType.tarhun:
+        return Icons.local_drink_rounded;
+    }
+  }
+
+  Color _colorForType(BoosterType type) {
+    switch (type) {
+      case BoosterType.flashlight:
+        return const Color(0xFFFBBF24);
+      case BoosterType.garlic:
+        return const Color(0xFFF87171);
+      case BoosterType.tarhun:
+        return const Color(0xFF34D399);
+    }
+  }
+
+    @override
+  Widget build(BuildContext context) {
+    final hasStock = stock > 0;
+    final accent = _colorForType(booster.type);
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFF141923).withValues(alpha: 0.95),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: hasStock
+                    ? accent.withValues(alpha: 0.65)
+                    : const Color(0xFFD99B26).withValues(alpha: 0.65),
+                width: 1.4,
+              ),
+            ),
+            child: isBuying
+                ? const SizedBox(
+                    height: 34,
+                    child: Center(
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFFFBBF24),
+                        ),
+                      ),
+                    ),
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            _iconForType(booster.type),
+                            color: accent,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              booster.name,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: hasStock
+                              ? accent.withValues(alpha: 0.16)
+                              : const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          hasStock ? 'Применить' : priceLabel,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            color: hasStock ? accent : const Color(0xFFFBBF24),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+        if (hasStock)
+          Positioned(
+            right: -3,
+            top: -5,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 1.5,
+              ),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0D1117),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: accent, width: 1.2),
+              ),
+              child: Text(
+                'x$stock',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  color: accent,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
