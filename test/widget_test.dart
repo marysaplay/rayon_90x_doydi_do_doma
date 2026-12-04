@@ -10,7 +10,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: gameState,
-        child: const RayonApp(), // Замените на имя вашего класса из lib/main.dart, если оно другое
+        child: const RayonApp(isFirstEntry: false), // Замените на имя вашего класса из lib/main.dart, если оно другое
       ),
     );
     expect(find.byType(MaterialApp), findsOneWidget);

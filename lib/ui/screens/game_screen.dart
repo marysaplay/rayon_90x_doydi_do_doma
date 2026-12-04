@@ -11,6 +11,7 @@ import '../../providers/game_state.dart';
 import '../widgets/currency_bar.dart';
 import '../widgets/submenus_dialogs.dart';
 import '../widgets/tutorial_overlay.dart';
+import 'main_menu_screen.dart';
 
 class GameScreen extends StatefulWidget {
   final bool isFirstTutorial;
@@ -77,11 +78,7 @@ class _GameScreenState extends State<GameScreen> {
     final state = context.watch<GameState>();
     final card = state.currentCard;
 
-    if ((state.isStageVictory || state.isRunDefeat) && !_dialogOpened) {
-      _dialogOpened = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        if (state.isStageVictory) {
+            if (state.isStageVictory) {
           showDialog(
             context: context,
             barrierDismissible: false,
@@ -90,8 +87,10 @@ class _GameScreenState extends State<GameScreen> {
                 _dialogOpened = false;
                 state.startRunAtLevel(state.currentLevel + 1);
               },
-              onExitToMenu: () =>
-                  Navigator.of(context).popUntil((r) => r.isFirst),
+              onExitToMenu: () => Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => const MainMenuScreen()),
+                (r) => false,
+              ),
             ),
           );
         } else {
@@ -103,15 +102,16 @@ class _GameScreenState extends State<GameScreen> {
                 _dialogOpened = false;
                 state.startRunAtLevel(state.isEndlessMode ? 101 : 1);
               },
-              onExitToMenu: () =>
-                  Navigator.of(context).popUntil((r) => r.isFirst),
+              onExitToMenu: () => Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => const MainMenuScreen()),
+                (r) => false,
+              ),
             ),
           ).then((_) {
             if (mounted && !state.isRunDefeat) _dialogOpened = false;
           });
         }
-      });
-    }
+
 
     final locIdx = state.isEndlessMode
         ? (state.activeLocationIndex + 1)
@@ -604,7 +604,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  void _openPause(BuildContext context, GameState state) {
+    void _openPause(BuildContext context, GameState state) {
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -613,10 +613,14 @@ class _GameScreenState extends State<GameScreen> {
           _dialogOpened = false;
           state.startRunAtLevel(state.isEndlessMode ? 101 : 1);
         },
-        onExitToMenu: () => Navigator.of(context).popUntil((r) => r.isFirst),
+        onExitToMenu: () => Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const MainMenuScreen()),
+          (r) => false,
+        ),
       ),
     );
   }
+
 }
 
 class _StatBarCard extends StatelessWidget {
