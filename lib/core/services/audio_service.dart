@@ -11,7 +11,7 @@ class AudioService with WidgetsBindingObserver {
   final AudioPlayer _sfxPlayer = AudioPlayer();
 
   bool _initialized = false;
-  bool _safariUnlocked = false;
+  bool _bgmPlaying = false;
   bool _isAdMuted = false;
   bool _isInBackground = false;
 
@@ -39,17 +39,21 @@ class AudioService with WidgetsBindingObserver {
     await _sfxPlayer.setReleaseMode(ReleaseMode.stop);
     await _sfxPlayer.setVolume(soundVolume);
 
-    if (!kIsWeb) {
-      _safariUnlocked = true;
-      if (musicEnabled && musicVolume > 0.01) await _startBgm();
+    _bgmPlayer.onPlayerStateChanged.listen((state) {
+      _bgmPlaying = state == PlayerState.playing;
+    });
+
+    if (musicEnabled && musicVolume > 0.01) {
+      await _startBgm();
     }
   }
 
-  /// Разблокировка звука в iOS Safari и VK WebView по первому тапу пользователя
+  /// Запуск музыки по первому касанию экрана (если браузер заблокировал автоплей)
   Future<void> unlockOnFirstTap() async {
-    if (_safariUnlocked) return;
-    _safariUnlocked = true;
-    if (musicEnabled && musicVolume > 0.01 && !_isAdMuted && !_isInBackground) {
+    if (!musicEnabled || musicVolume <= 0.01 || _isAdMuted || _isInBackground) {
+      return;
+    }
+    if (!_bgmPlaying) {
       await _startBgm();
     }
   }
@@ -58,8 +62,10 @@ class AudioService with WidgetsBindingObserver {
     try {
       await _bgmPlayer.setVolume(musicVolume * 0.5);
       await _bgmPlayer.play(AssetSource('audio/bgm_night_transition.mp3'));
-    } catch (_) {
-      _safariUnlocked = false;
+      _bgmPlaying = true;
+    } catch (e) {
+      _bgmPlaying = false;
+      debugPrint('[AudioService] Ожидание первого клика для запуска музыки: $e');
     }
   }
 
@@ -69,7 +75,6 @@ class AudioService with WidgetsBindingObserver {
     if (!soundEnabled || soundVolume <= 0.01 || _isAdMuted || _isInBackground) {
       return;
     }
-    if (kIsWeb && !_safariUnlocked) return;
     try {
       await _sfxPlayer.stop();
       await _sfxPlayer.setVolume(soundVolume);
@@ -87,10 +92,7 @@ class AudioService with WidgetsBindingObserver {
 
   Future<void> resumeAfterAd() async {
     _isAdMuted = false;
-    if (musicEnabled &&
-        musicVolume > 0.01 &&
-        !_isInBackground &&
-        _safariUnlocked) {
+    if (musicEnabled && musicVolume > 0.01 && !_isInBackground) {
       try {
         await _bgmPlayer.resume();
       } catch (_) {
@@ -106,8 +108,12 @@ class AudioService with WidgetsBindingObserver {
       await _bgmPlayer.setVolume(musicVolume * 0.5);
       if (!musicEnabled) {
         await _bgmPlayer.pause();
-      } else if (!_isAdMuted && !_isInBackground && _safariUnlocked) {
-        await _bgmPlayer.resume();
+      } else if (!_isAdMuted && !_isInBackground) {
+        if (_bgmPlaying) {
+          await _bgmPlayer.resume();
+        } else {
+          await _startBgm();
+        }
       }
     } catch (_) {}
   }
@@ -128,7 +134,6 @@ class AudioService with WidgetsBindingObserver {
     if (!value) {
       await _bgmPlayer.pause();
     } else if (!_isAdMuted && !_isInBackground) {
-      _safariUnlocked = true;
       await _startBgm();
     }
   }
@@ -148,11 +153,12 @@ class AudioService with WidgetsBindingObserver {
       _sfxPlayer.stop();
     } else if (state == AppLifecycleState.resumed) {
       _isInBackground = false;
-      if (musicEnabled &&
-          musicVolume > 0.01 &&
-          !_isAdMuted &&
-          _safariUnlocked) {
-        _bgmPlayer.resume();
+      if (musicEnabled && musicVolume > 0.01 && !_isAdMuted) {
+        if (_bgmPlaying) {
+          _bgmPlayer.resume();
+        } else {
+          _startBgm();
+        }
       }
     }
   }

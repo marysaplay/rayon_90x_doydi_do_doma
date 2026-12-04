@@ -88,6 +88,20 @@
       }
     };
 
+    function unlockWebAudio() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') {
+          ctx.resume();
+        }
+      }
+      window.removeEventListener('pointerdown', unlockWebAudio);
+      window.removeEventListener('touchstart', unlockWebAudio);
+    }
+    window.addEventListener('pointerdown', unlockWebAudio, { passive: true });
+    window.addEventListener('touchstart', unlockWebAudio, { passive: true });
+
     window.addEventListener('flutter-first-frame', function () {
       const loader = document.getElementById('loader');
       if (loader) {
