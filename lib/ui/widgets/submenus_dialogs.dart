@@ -336,13 +336,6 @@ class DefeatSubmenuDialog extends StatelessWidget {
     final state = context.watch<GameState>();
     final isVk = VkSocialService().isVkPlatform;
 
-    // Защита от пустой строки, если поражение наступило на 1-м шаге
-    final reasonText = state.defeatReason.trim().isNotEmpty
-        ? state.defeatReason
-        : (state.sanity <= 0
-            ? 'Перекуп в переходе так качественно вас заболтал, что вы купили банку вчерашнего воздуха и ушли жить к енотам!'
-            : 'Вы так резво убегали от теней в переходе, что уснули на лавочке до утра и проснулись без кроссовок!');
-
     return _StyledSubmenuShell(
       headerIcon: Icons.heart_broken_rounded,
       title: state.isEndlessMode
@@ -352,46 +345,38 @@ class DefeatSubmenuDialog extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                state.sanity <= 0
-                    ? Icons.psychology_rounded
-                    : Icons.bolt_rounded,
-                color: const Color(0xFFF87171),
-                size: 20,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                state.sanity <= 0
-                    ? 'Рассудок не выдержал!'
-                    : 'Силы на исходе!',
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w900,
-                  color: Color(0xFFF87171),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: const Color(0xFF1E2634),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF333D4F)),
-            ),
-            child: Text(
-              reasonText,
-              style: const TextStyle(
-                fontSize: 12,
-                color: Color(0xFFE2E8F0),
-                height: 1.3,
+              border: Border.all(
+                color: const Color(0xFFF87171).withValues(alpha: 0.4),
               ),
-              textAlign: TextAlign.center,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  state.sanity <= 0
+                      ? Icons.psychology_rounded
+                      : Icons.bolt_rounded,
+                  color: const Color(0xFFF87171),
+                  size: 20,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  state.sanity <= 0
+                      ? 'Рассудок не выдержал!'
+                      : 'Силы на исходе!',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFFF87171),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -414,7 +399,7 @@ class DefeatSubmenuDialog extends StatelessWidget {
                   : Icons.share_rounded,
               label: state.sharedInCurrentRun
                   ? 'Опубликовано в ВК'
-                  : 'Поделиться байкой (+1 Жетон)',
+                  : 'Поделиться результатом (+1 Жетон)',
               accentColor: const Color(0xFF60A5FA),
               onTap: state.sharedInCurrentRun
                   ? null
@@ -453,6 +438,7 @@ class DefeatSubmenuDialog extends StatelessWidget {
     );
   }
 }
+
 
 
 /// 4. НАСТРОЙКИ
