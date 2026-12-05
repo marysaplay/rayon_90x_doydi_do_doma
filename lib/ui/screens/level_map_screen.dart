@@ -1,8 +1,11 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/economy/rayon_economy.dart';
+import '../../core/models/game_models.dart';
 import '../../core/services/audio_service.dart';
+import '../../core/services/platform_store.dart';
 import '../../providers/game_state.dart';
 import '../widgets/currency_bar.dart';
 import '../widgets/submenus_dialogs.dart';
@@ -43,7 +46,7 @@ class _LevelMapScreenState extends State<LevelMapScreen> {
     if (!_scrollController.hasClients) return;
     final state = context.read<GameState>();
     final currentStep = state.maxUnlockedLevel.clamp(1, 101);
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = math.min(MediaQuery.of(context).size.width, 460.0);
     final screenHeight = MediaQuery.of(context).size.height;
 
     final nodeY = _getNodePosition(currentStep, screenWidth).dy;
@@ -79,300 +82,314 @@ class _LevelMapScreenState extends State<LevelMapScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<GameState>();
     final unlockedStep = state.maxUnlockedLevel;
+    final mq = MediaQuery.of(context);
+    final isVkWeb =
+        kIsWeb && PlatformStoreService.currentPlatform == AppPlatform.vk;
+
+    // Отступ сверху под Dynamic Island iPhone + нативную капсулу кнопок ВК [•••|×]
+    final topSafePadding = isVkWeb
+        ? math.max(mq.padding.top + 36.0, 44.0)
+        : mq.padding.top;
 
     return Scaffold(
       backgroundColor: const Color(0xFF0E1218),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final mapWidth = constraints.maxWidth;
-          final nodePositions = List.generate(
-            101,
-            (index) => _getNodePosition(index + 1, mapWidth),
-          );
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final mapWidth = constraints.maxWidth;
+              final nodePositions = List.generate(
+                101,
+                (index) => _getNodePosition(index + 1, mapWidth),
+              );
 
-          return Stack(
-            children: [
-              // 1. Бесшовная скроллируемая карта из 5 локаций
-              SingleChildScrollView(
-                controller: _scrollController,
-                physics: const BouncingScrollPhysics(),
-                child: SizedBox(
-                  width: mapWidth,
-                  height: _totalMapHeight,
-                  child: Stack(
-                    children: [
-                      for (int i = 0; i < _zoneBackgrounds.length; i++)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: _bottomPadding + (i * _zoneHeight),
-                          height: _zoneHeight,
-                          child: _ZoneBackgroundTile(
-                            imagePath: _zoneBackgrounds[i],
-                            isFirst: i == 0,
-                            isLast: i == _zoneBackgrounds.length - 1,
-                          ),
-                        ),
-
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _MapPathPainter(
-                            points: nodePositions,
-                            unlockedStep: unlockedStep,
-                          ),
-                        ),
-                      ),
-
-                      // Плашки названий 5 разделов без пересечения с узлами
-                      for (int i = 0; i < 5; i++)
-                        Builder(
-                          builder: (context) {
-                            final anchorNode =
-                                _getNodePosition(i * 20 + 1, mapWidth);
-                            if (i == 0) {
-                              return Positioned(
-                                left: 0,
-                                right: 0,
-                                top: anchorNode.dy + 36,
-                                child: Center(
-                                  child: _ZoneBanner(
-                                    title: RayonEconomy.getLocationName(1),
-                                  ),
-                                ),
-                              );
-                            }
-                            final isNodeOnLeft = anchorNode.dx < mapWidth / 2;
-                            return Positioned(
-                              left: isNodeOnLeft ? anchorNode.dx + 34 : 14,
-                              right: isNodeOnLeft
-                                  ? 14
-                                  : (mapWidth - anchorNode.dx + 34),
-                              top: anchorNode.dy - 14,
-                              child: Align(
-                                alignment: isNodeOnLeft
-                                    ? Alignment.centerLeft
-                                    : Alignment.centerRight,
-                                child: _ZoneBanner(
-                                  title:
-                                      RayonEconomy.getLocationName(i * 20 + 1),
-                                ),
+              return Stack(
+                children: [
+                  // 1. Бесшовная скроллируемая карта из 5 локаций
+                  SingleChildScrollView(
+                    controller: _scrollController,
+                    physics: const BouncingScrollPhysics(),
+                    child: SizedBox(
+                      width: mapWidth,
+                      height: _totalMapHeight,
+                      child: Stack(
+                        children: [
+                          for (int i = 0; i < _zoneBackgrounds.length; i++)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: _bottomPadding + (i * _zoneHeight),
+                              height: _zoneHeight,
+                              child: _ZoneBackgroundTile(
+                                imagePath: _zoneBackgrounds[i],
+                                isFirst: i == 0,
+                                isLast: i == _zoneBackgrounds.length - 1,
                               ),
-                            );
-                          },
-                        ),
-
-                      // Плашка 101-го бесконечного режима наверху
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: _getNodePosition(101, mapWidth).dy + 42,
-                        child: Center(
-                          child: _ZoneBanner(
-                            title: state.bestEndlessWave > 0
-                                ? '∞ НОЧНОЙ ДОЗОР • РЕКОРД: ${state.bestEndlessWave}'
-                                : '∞ НОЧНОЙ ДОЗОР (БЕСКОНЕЧНЫЙ)',
-                            isEndless: true,
-                          ),
-                        ),
-                      ),
-
-                      // Узлы уровней 1..100 + 101 Бесконечный
-                      for (int step = 1; step <= 101; step++)
-                        Positioned(
-                          left: nodePositions[step - 1].dx -
-                              (step == 101 ? 36 : 27),
-                          top: nodePositions[step - 1].dy -
-                              (step == 101 ? 36 : 27),
-                          child: _LevelNodeButton(
-                            step: step,
-                            isUnlocked: step <= unlockedStep,
-                            isCurrent: step == unlockedStep,
-                            isBoss:
-                                step <= 100 && RayonEconomy.isBossLevel(step),
-                            isEndless: step == 101,
-                            stars: step <= 100
-                                ? (state.levelStars[step] ?? 0)
-                                : 0,
-                            onTap: () {
-                              if (step > unlockedStep) return;
-                              AudioService().playClick();
-                              state.startRunAtLevel(step);
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const GameScreen(),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-
-                            // 2. Верхняя панель: Меню | Валюта с плюсиками | Настройки
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    child: Row(
-                      children: [
-                        GestureDetector(
-                          onTap: () {
-                            AudioService().playClick();
-                            Navigator.of(context).pop();
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF141923)
-                                  .withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                  color: const Color(0xFF333D4F), width: 1.5),
                             ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.arrow_back_ios_new_rounded,
-                                    color: Colors.white, size: 13),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Меню',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 12.5,
+
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: _MapPathPainter(
+                                points: nodePositions,
+                                unlockedStep: unlockedStep,
+                              ),
+                            ),
+                          ),
+
+                          // Плашки названий 5 разделов без пересечения с узлами
+                          for (int i = 0; i < 5; i++)
+                            Builder(
+                              builder: (context) {
+                                final anchorNode =
+                                    _getNodePosition(i * 20 + 1, mapWidth);
+                                if (i == 0) {
+                                  return Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    top: anchorNode.dy + 36,
+                                    child: Center(
+                                      child: _ZoneBanner(
+                                        title:
+                                            RayonEconomy.getLocationName(1),
+                                      ),
+                                    ),
+                                  );
+                                }
+                                final isNodeOnLeft =
+                                    anchorNode.dx < mapWidth / 2;
+                                return Positioned(
+                                  left: isNodeOnLeft ? anchorNode.dx + 34 : 14,
+                                  right: isNodeOnLeft
+                                      ? 14
+                                      : (mapWidth - anchorNode.dx + 34),
+                                  top: anchorNode.dy - 14,
+                                  child: Align(
+                                    alignment: isNodeOnLeft
+                                        ? Alignment.centerLeft
+                                        : Alignment.centerRight,
+                                    child: _ZoneBanner(
+                                      title: RayonEconomy.getLocationName(
+                                          i * 20 + 1),
+                                    ),
                                   ),
-                                ),
-                              ],
+                                );
+                              },
                             ),
-                          ),
-                        ),
-                        const Spacer(),
-                        CurrencyBar(
-                          showPlus: true,
-                          onCoinsTap: () => showDialog(
-                            context: context,
-                            builder: (_) =>
-                                const ShopSubmenuDialog(initialTab: 1),
-                          ),
-                          onTokensTap: () => showDialog(
-                            context: context,
-                            builder: (_) =>
-                                const ShopSubmenuDialog(initialTab: 0),
-                          ),
-                        ),
-                        const Spacer(),
-                        GestureDetector(
-                          onTap: () {
-                            AudioService().playClick();
-                            showDialog(
-                              context: context,
-                              builder: (_) => const SettingsSubmenuDialog(),
-                            );
-                          },
-                          child: Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF141923)
-                                  .withValues(alpha: 0.92),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: const Color(0xFF333D4F), width: 1.5),
-                            ),
-                            child: const Icon(Icons.settings_rounded,
-                                color: Color(0xFFFBBF24), size: 19),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
 
-              // 3. Нижняя панель (Арсенал, Альбом, Лавка)
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [
-                        const Color(0xFF0E1218),
-                        const Color(0xFF0E1218).withValues(alpha: 0.92),
-                        Colors.transparent,
-                      ],
+                          // Плашка 101-го бесконечного режима наверху
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            top: _getNodePosition(101, mapWidth).dy + 42,
+                            child: Center(
+                              child: _ZoneBanner(
+                                title: state.bestEndlessWave > 0
+                                    ? '∞ НОЧНОЙ ДОЗОР • РЕКОРД: ${state.bestEndlessWave}'
+                                    : '∞ НОЧНОЙ ДОЗОР (БЕСКОНЕЧНЫЙ)',
+                                isEndless: true,
+                              ),
+                            ),
+                          ),
+
+                          // Узлы уровней 1..100 + 101 Бесконечный
+                          for (int step = 1; step <= 101; step++)
+                            Positioned(
+                              left: nodePositions[step - 1].dx -
+                                  (step == 101 ? 36 : 27),
+                              top: nodePositions[step - 1].dy -
+                                  (step == 101 ? 36 : 27),
+                              child: _LevelNodeButton(
+                                step: step,
+                                isUnlocked: step <= unlockedStep,
+                                isCurrent: step == unlockedStep,
+                                isBoss: step <= 100 &&
+                                    RayonEconomy.isBossLevel(step),
+                                isEndless: step == 101,
+                                stars: step <= 100
+                                    ? (state.levelStars[step] ?? 0)
+                                    : 0,
+                                onTap: () {
+                                  if (step > unlockedStep) return;
+                                  AudioService().playClick();
+                                  state.startRunAtLevel(step);
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const GameScreen(),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                  child: SafeArea(
-                    top: false,
+
+                                    // 2. Верхняя панель: Меню | Валюта с плюсиками | Настройки (с отступом от кнопок ВК)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                      padding: EdgeInsets.fromLTRB(
+                          14, topSafePadding + 8, 14, 8),
                       child: Row(
                         children: [
-                          Expanded(
-                            child: _MapBottomButton(
-                              icon: Icons.fitness_center_rounded,
-                              label: 'Арсенал',
-                              onTap: () {
-                                AudioService().playClick();
-                                showDialog(
-                                  context: context,
-                                  builder: (_) => const ArsenalSubmenuDialog(),
-                                );
-                              },
+                          GestureDetector(
+                            onTap: () {
+                              AudioService().playClick();
+                              Navigator.of(context).pop();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF141923)
+                                    .withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                    color: const Color(0xFF333D4F), width: 1.5),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.arrow_back_ios_new_rounded,
+                                      color: Colors.white, size: 13),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Меню',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _MapBottomButton(
-                              icon: Icons.auto_stories_rounded,
-                              label: 'Альбом',
-                              badge: state.unclaimedAchievementsCount,
-                              onTap: () {
-                                AudioService().playClick();
-                                showDialog(
-                                  context: context,
-                                  builder: (_) => const AlbumSubmenuDialog(),
-                                );
-                              },
+                          const Spacer(),
+                          CurrencyBar(
+                            showPlus: true,
+                            onCoinsTap: () => showDialog(
+                              context: context,
+                              builder: (_) =>
+                                  const ShopSubmenuDialog(initialTab: 1),
+                            ),
+                            onTokensTap: () => showDialog(
+                              context: context,
+                              builder: (_) =>
+                                  const ShopSubmenuDialog(initialTab: 0),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _MapBottomButton(
-                              icon: Icons.storefront_rounded,
-                              label: 'Лавка',
-                              isGold: true,
-                              onTap: () {
-                                AudioService().playClick();
-                                showDialog(
-                                  context: context,
-                                  builder: (_) => const ShopSubmenuDialog(),
-                                );
-                              },
+                          const Spacer(),
+                          GestureDetector(
+                            onTap: () {
+                              AudioService().playClick();
+                              showDialog(
+                                context: context,
+                                builder: (_) => const SettingsSubmenuDialog(),
+                              );
+                            },
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF141923)
+                                    .withValues(alpha: 0.92),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                    color: const Color(0xFF333D4F), width: 1.5),
+                              ),
+                              child: const Icon(Icons.settings_rounded,
+                                  color: Color(0xFFFBBF24), size: 19),
                             ),
                           ),
                         ],
                       ),
                     ),
                   ),
-                ),
-              ),
-            ],
-          );
-        },
+
+                  // 3. Нижняя панель (Арсенал, Альбом, Лавка)
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [
+                            const Color(0xFF0E1218),
+                            const Color(0xFF0E1218).withValues(alpha: 0.92),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                      child: SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _MapBottomButton(
+                                  icon: Icons.fitness_center_rounded,
+                                  label: 'Арсенал',
+                                  onTap: () {
+                                    AudioService().playClick();
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) =>
+                                          const ArsenalSubmenuDialog(),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _MapBottomButton(
+                                  icon: Icons.auto_stories_rounded,
+                                  label: 'Альбом',
+                                  badge: state.unclaimedAchievementsCount,
+                                  onTap: () {
+                                    AudioService().playClick();
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) =>
+                                          const AlbumSubmenuDialog(),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _MapBottomButton(
+                                  icon: Icons.storefront_rounded,
+                                  label: 'Лавка',
+                                  isGold: true,
+                                  onTap: () {
+                                    AudioService().playClick();
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) => const ShopSubmenuDialog(),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -458,7 +475,7 @@ class _MapPathPainter extends CustomPainter {
     }
   }
 
-  void _drawDashedLine(Canvas canvas, Offset p1, Offset p2, Paint paint) {
+    void _drawDashedLine(Canvas canvas, Offset p1, Offset p2, Paint paint) {
     const dashWidth = 6.0;
     const dashSpace = 6.0;
     final dx = p2.dx - p1.dx;
@@ -470,7 +487,7 @@ class _MapPathPainter extends CustomPainter {
     final unitY = dy / distance;
     double progress = 0.0;
 
-        while (progress < distance) {
+    while (progress < distance) {
       final start = Offset(p1.dx + unitX * progress, p1.dy + unitY * progress);
       final endProgress = math.min(progress + dashWidth, distance);
       final end =

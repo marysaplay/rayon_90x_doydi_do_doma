@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'core/services/audio_service.dart';
 import 'providers/game_state.dart';
@@ -7,8 +8,17 @@ import 'ui/screens/main_menu_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  try {
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+    ]);
+  } catch (_) {}
+
   final gameState = GameState();
-  await gameState.init();
+  try {
+    await gameState.init().timeout(const Duration(seconds: 2));
+  } catch (_) {}
 
   final isFirstEntry = !gameState.tutorialCompleted;
   if (isFirstEntry) {

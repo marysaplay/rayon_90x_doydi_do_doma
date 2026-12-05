@@ -49,9 +49,13 @@ class VkSocialService {
     }
   }
 
-  /// Сохранение JSON-строки прогресса в облако ВКонтакте (VK Storage)
+  /// Сохранение JSON-строки прогресса в облако ВКонтакте (VK Storage, лимит 4096 байт)
   Future<void> saveCloudData(String key, String jsonValue) async {
     if (!isVkPlatform) return;
+    if (jsonValue.length > 4000) {
+      debugPrint('[VK Storage] Превышен лимит 4096 байт (${jsonValue.length}), пропуск облака');
+      return;
+    }
     try {
       await sendVkBridgeMethod('VKWebAppStorageSet', {
         'key': key,

@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Район 90-х: Дойди до дома</title>
 
-  <!-- Прямое подключение VK Bridge -->
+  <!-- Прямое подключение локального VK Bridge -->
   <script src="vk_bridge.js"></script>
 
   <style>
@@ -88,27 +88,47 @@
       }
     };
 
+    // Разблокировка Web Audio в iOS Safari и VK WebView по первому тапу
     function unlockWebAudio() {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
-        if (ctx.state === 'suspended') {
-          ctx.resume();
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          if (!window._unlockedAudioCtx) {
+            window._unlockedAudioCtx = new AudioCtx();
+          }
+          if (window._unlockedAudioCtx.state === 'suspended') {
+            window._unlockedAudioCtx.resume();
+          }
         }
-      }
+      } catch (e) {}
       window.removeEventListener('pointerdown', unlockWebAudio);
       window.removeEventListener('touchstart', unlockWebAudio);
     }
     window.addEventListener('pointerdown', unlockWebAudio, { passive: true });
     window.addEventListener('touchstart', unlockWebAudio, { passive: true });
 
-    window.addEventListener('flutter-first-frame', function () {
+    // Приостановка WebAudio при сворачивании вкладки Safari или мобильного ВК
+    document.addEventListener('visibilitychange', function () {
+      if (!window._unlockedAudioCtx) return;
+      if (document.hidden) {
+        window._unlockedAudioCtx.suspend().catch(function () {});
+      } else {
+        window._unlockedAudioCtx.resume().catch(function () {});
+      }
+    });
+
+    function hideLoader() {
       const loader = document.getElementById('loader');
-      if (loader) {
+      if (loader && !loader._hiding) {
+        loader._hiding = true;
         loader.style.opacity = '0';
         setTimeout(function () { loader.remove(); }, 260);
       }
-    });
+    }
+
+    window.addEventListener('flutter-first-frame', hideLoader);
+    // Страховочное скрытие прелоадера на случай медленного соединения
+    setTimeout(hideLoader, 8000);
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

@@ -12,6 +12,7 @@ class AudioService with WidgetsBindingObserver {
 
   bool _initialized = false;
   bool _bgmPlaying = false;
+  bool _bgmStartedOnce = false;
   bool _isAdMuted = false;
   bool _isInBackground = false;
 
@@ -41,19 +42,27 @@ class AudioService with WidgetsBindingObserver {
 
     _bgmPlayer.onPlayerStateChanged.listen((state) {
       _bgmPlaying = state == PlayerState.playing;
+      if (_bgmPlaying) _bgmStartedOnce = true;
     });
 
-    if (musicEnabled && musicVolume > 0.01) {
+    // В Web (особенно iOS Safari) не дёргаем play() до первого тапа, чтобы не ловить NotAllowedError
+    if (!kIsWeb && musicEnabled && musicVolume > 0.01) {
       await _startBgm();
     }
   }
 
-  /// Запуск музыки по первому касанию экрана (если браузер заблокировал автоплей)
+  /// Запуск музыки по первому касанию экрана (разблокировка автоплея в Safari и VK Web)
   Future<void> unlockOnFirstTap() async {
     if (!musicEnabled || musicVolume <= 0.01 || _isAdMuted || _isInBackground) {
       return;
     }
     if (!_bgmPlaying) {
+      if (_bgmStartedOnce) {
+        try {
+          await _bgmPlayer.resume();
+          return;
+        } catch (_) {}
+      }
       await _startBgm();
     }
   }
@@ -63,6 +72,7 @@ class AudioService with WidgetsBindingObserver {
       await _bgmPlayer.setVolume(musicVolume * 0.5);
       await _bgmPlayer.play(AssetSource('audio/bgm_night_transition.mp3'));
       _bgmPlaying = true;
+      _bgmStartedOnce = true;
     } catch (e) {
       _bgmPlaying = false;
       debugPrint('[AudioService] Ожидание первого клика для запуска музыки: $e');
@@ -95,6 +105,11 @@ class AudioService with WidgetsBindingObserver {
     if (musicEnabled && musicVolume > 0.01 && !_isInBackground) {
       try {
         await _bgmPlayer.resume();
+        // Страховка для Safari: если после закрытия рекламного оверлея resume не запустил плеер
+        await Future.delayed(const Duration(milliseconds: 120));
+        if (!_bgmPlaying && !_isAdMuted && !_isInBackground) {
+          await _startBgm();
+        }
       } catch (_) {
         await _startBgm();
       }
@@ -109,7 +124,7 @@ class AudioService with WidgetsBindingObserver {
       if (!musicEnabled) {
         await _bgmPlayer.pause();
       } else if (!_isAdMuted && !_isInBackground) {
-        if (_bgmPlaying) {
+        if (_bgmStartedOnce) {
           await _bgmPlayer.resume();
         } else {
           await _startBgm();
@@ -134,7 +149,11 @@ class AudioService with WidgetsBindingObserver {
     if (!value) {
       await _bgmPlayer.pause();
     } else if (!_isAdMuted && !_isInBackground) {
-      await _startBgm();
+      if (_bgmStartedOnce) {
+        await _bgmPlayer.resume();
+      } else {
+        await _startBgm();
+      }
     }
   }
 
@@ -154,7 +173,7 @@ class AudioService with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed) {
       _isInBackground = false;
       if (musicEnabled && musicVolume > 0.01 && !_isAdMuted) {
-        if (_bgmPlaying) {
+        if (_bgmStartedOnce) {
           _bgmPlayer.resume();
         } else {
           _startBgm();

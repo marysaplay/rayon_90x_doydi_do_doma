@@ -63,6 +63,19 @@ class _CurrencyPill extends StatelessWidget {
     this.onTap,
   });
 
+  String _formatAmount(int value) {
+    if (value >= 1000000000) {
+      return '${(value / 1000000000).toStringAsFixed(1)}B';
+    }
+    if (value >= 1000000) {
+      return '${(value / 1000000).toStringAsFixed(1)}M';
+    }
+    if (value >= 10000) {
+      return '${(value / 1000).toStringAsFixed(1)}K';
+    }
+    return '$value';
+  }
+
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -99,12 +112,20 @@ class _CurrencyPill extends StatelessWidget {
           children: [
             Icon(icon, color: iconColor, size: compact ? 15 : 17),
             SizedBox(width: compact ? 4 : 5),
-            Text(
-              '$amount',
-              style: TextStyle(
-                fontSize: compact ? 11.5 : 12.5,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: compact ? 46 : 64),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _formatAmount(amount),
+                  style: TextStyle(
+                    fontSize: compact ? 11.5 : 12.5,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                  maxLines: 1,
+                ),
               ),
             ),
             if (showPlus) ...[

@@ -3,6 +3,8 @@ import '../models/game_models.dart';
 import 'vk_bridge_interop.dart';
 
 class PlatformStoreService {
+  static bool _isPurchasing = false;
+
   static AppPlatform get currentPlatform {
     const env = String.fromEnvironment('PLATFORM', defaultValue: 'vk');
     switch (env.toLowerCase()) {
@@ -59,13 +61,16 @@ class PlatformStoreService {
   }
 
   Future<bool> purchaseProduct(String productId) async {
+    if (_isPurchasing) return false;
+    _isPurchasing = true;
     debugPrint('[$currentPlatform] Покупка товара: $productId');
+
     try {
       if (currentPlatform == AppPlatform.vk) {
         final res = await sendVkBridgeMethod('VKWebAppShowOrderBox', {
           'type': 'item',
           'item': productId,
-        });
+        }).timeout(const Duration(seconds: 60));
         return res['success'] == true;
       }
 
@@ -76,10 +81,13 @@ class PlatformStoreService {
       debugPrint('Ошибка оплаты $productId: $e');
       // При локальном запуске в обычном Chrome без окна ВК разрешаем тестовую покупку в debug-режиме
       if (kDebugMode) {
-        debugPrint('[Debug] Тестовая покупка $productId одобрена в режиме отладки');
+        debugPrint(
+            '[Debug] Тестовая покупка $productId одобрена в режиме отладки');
         return true;
       }
       return false;
+    } finally {
+      _isPurchasing = false;
     }
   }
 }

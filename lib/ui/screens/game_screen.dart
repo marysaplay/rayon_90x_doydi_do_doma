@@ -78,7 +78,11 @@ class _GameScreenState extends State<GameScreen> {
     final state = context.watch<GameState>();
     final card = state.currentCard;
 
-            if (state.isStageVictory) {
+        if ((state.isStageVictory || state.isRunDefeat) && !_dialogOpened) {
+      _dialogOpened = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (state.isStageVictory) {
           showDialog(
             context: context,
             barrierDismissible: false,
@@ -87,13 +91,16 @@ class _GameScreenState extends State<GameScreen> {
                 _dialogOpened = false;
                 state.startRunAtLevel(state.currentLevel + 1);
               },
-              onExitToMenu: () => Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const MainMenuScreen()),
-                (r) => false,
-              ),
+              onExitToMenu: () {
+                _dialogOpened = false;
+                Navigator.of(context).pushAndRemoveUntil(
+                  MaterialPageRoute(builder: (_) => const MainMenuScreen()),
+                  (r) => false,
+                );
+              },
             ),
           );
-        } else {
+        } else if (state.isRunDefeat) {
           showDialog(
             context: context,
             barrierDismissible: false,
@@ -102,15 +109,24 @@ class _GameScreenState extends State<GameScreen> {
                 _dialogOpened = false;
                 state.startRunAtLevel(state.isEndlessMode ? 101 : 1);
               },
-              onExitToMenu: () => Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const MainMenuScreen()),
-                (r) => false,
-              ),
+              onExitToMenu: () {
+                _dialogOpened = false;
+                Navigator.of(context).pushAndRemoveUntil(
+                  MaterialPageRoute(builder: (_) => const MainMenuScreen()),
+                  (r) => false,
+                );
+              },
             ),
           ).then((_) {
-            if (mounted && !state.isRunDefeat) _dialogOpened = false;
+            if (mounted && !state.isRunDefeat) {
+              _dialogOpened = false;
+            }
           });
         }
+      });
+    }
+
+
 
 
     final locIdx = state.isEndlessMode
@@ -222,7 +238,7 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                   const SizedBox(height: 6),
 
-                  // 2. Шкалы выживания (Рассудок и Силы)
+                                    // 2. Шкалы выживания (Рассудок и Силы)
                   Container(
                     key: _statsBarKey,
                     child: Row(
@@ -247,6 +263,39 @@ class _GameScreenState extends State<GameScreen> {
                       ],
                     ),
                   ),
+
+                  // Плашка результата последнего хода (успех / потеря шкалы)
+                  if (state.lastActionFeedback != null) ...[
+                    const SizedBox(height: 5),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: (state.lastActionSuccess
+                                ? const Color(0xFF064E3B)
+                                : const Color(0xFF7F1D1D))
+                            .withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: state.lastActionSuccess
+                              ? const Color(0xFF34D399)
+                              : const Color(0xFFF87171),
+                        ),
+                      ),
+                      child: Text(
+                        state.lastActionFeedback!,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
 
                   if (state.isEndlessMode && state.bestEndlessWave > 0) ...[
                     const SizedBox(height: 4),
@@ -732,6 +781,8 @@ class _ActionChoiceCard extends StatelessWidget {
               sanity: state.sanity,
               stamina: state.stamina,
               hasTracksuit: state.hasTracksuit,
+              cardId: state.currentCard?.id,
+              isBoss: state.currentCard?.isBoss ?? false,
             ) *
             100)
         .round();
@@ -826,6 +877,7 @@ class _ActionChoiceCard extends StatelessWidget {
     );
   }
 }
+
 
 class _BoosterSlotCard extends StatelessWidget {
   final BoosterItem booster;
@@ -940,7 +992,7 @@ class _BoosterSlotCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          hasStock ? 'Применить' : priceLabel,
+                          hasStock ? 'Применить • $priceLabel' : priceLabel,
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w900,

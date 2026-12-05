@@ -78,13 +78,18 @@ class GameState extends ChangeNotifier {
   bool isStageVictory = false;
   bool usedSecondChance = false;
   bool sharedInCurrentRun = false;
-  bool flashlightActiveOnCard = false;
+    bool flashlightActiveOnCard = false;
   bool isActionLocked = false;
   String? purchasingProductId;
   String defeatReason = '';
 
   EncounterCard? currentCard;
   List<PocketArtifact> pocketArtifacts = [];
+
+  // Обратная связь после каждого хода игрока
+  String? lastActionFeedback;
+  bool lastActionSuccess = true;
+
 
   String get _prefix =>
       vkProfile != null ? 'rayon_vk_${vkProfile!.id}_' : 'rayon_guest_';
@@ -376,6 +381,7 @@ class GameState extends ChangeNotifier {
     flashlightActiveOnCard = false;
     isActionLocked = false;
     pocketArtifacts.clear();
+    lastActionFeedback = null;
 
     _drawCardForLevel(currentLevel);
     AudioService().playSfx('sfx_card_flip.mp3');
@@ -419,7 +425,7 @@ class GameState extends ChangeNotifier {
   }
 
   /// Выполнение одного из 3 действий: Договориться / Втащить / Убежать
-  Future<void> performAction(RouteAction action) async {
+    Future<void> performAction(RouteAction action) async {
     if (isActionLocked || isRunDefeat || isStageVictory || currentCard == null) {
       return;
     }
@@ -439,6 +445,8 @@ class GameState extends ChangeNotifier {
         sanity: sanity,
         stamina: stamina,
         hasTracksuit: hasTracksuit,
+        cardId: currentCard!.id,
+        isBoss: currentCard!.isBoss,
       );
 
       final success =
@@ -455,6 +463,7 @@ class GameState extends ChangeNotifier {
       await Future.delayed(const Duration(milliseconds: 220));
 
       if (success) {
+        lastActionSuccess = true;
         final baseReward = RayonEconomy.getCoinsReward(
           level: _effectiveDifficultyLevel,
           action: action,
@@ -465,11 +474,18 @@ class GameState extends ChangeNotifier {
         runEarnedCoins += reward;
 
         if (action == RouteAction.run) {
-          stamina = max(5, stamina - 7);
+          stamina = max(0, stamina - 9);
+          lastActionFeedback = 'Убежали! (-9% Сил, +$reward Мел.)';
           _incAch('run_30', 1);
+          if (stamina <= 0) {
+            await _triggerDefeat();
+            return;
+          }
         } else if (action == RouteAction.negotiate) {
+          lastActionFeedback = 'Договорились! (+$reward Мел.)';
           _incAch('talk_25', 1);
         } else {
+          lastActionFeedback = 'Дали отпор! (+$reward Мел.)';
           _incAch('fight_25', 1);
         }
 
@@ -478,6 +494,7 @@ class GameState extends ChangeNotifier {
               .artifacts[_rnd.nextInt(GameCatalog.artifacts.length)];
           if (!pocketArtifacts.any((a) => a.id == art.id)) {
             pocketArtifacts.add(art);
+            lastActionFeedback = '$lastActionFeedback • Найдено: ${art.name}';
           }
         }
 
@@ -486,11 +503,20 @@ class GameState extends ChangeNotifier {
         _incAch('coins_5000', reward);
         await _advanceAfterSuccess();
       } else {
+        lastActionSuccess = false;
         final diffLvl = _effectiveDifficultyLevel;
         if (action == RouteAction.negotiate) {
-          sanity = max(0, sanity - (18 + diffLvl ~/ 12));
+          final dmg = 18 + diffLvl ~/ 12;
+          sanity = max(0, sanity - dmg);
+          lastActionFeedback = 'Не удалось заболтать (-$dmg% Рассудка)';
+        } else if (action == RouteAction.fight) {
+          final dmg = 20 + diffLvl ~/ 10;
+          stamina = max(0, stamina - dmg);
+          lastActionFeedback = 'Получили отпор (-$dmg% Сил)';
         } else {
-          stamina = max(0, stamina - (20 + diffLvl ~/ 10));
+          final dmg = 15 + diffLvl ~/ 12;
+          stamina = max(0, stamina - dmg);
+          lastActionFeedback = 'Еле унесли ноги (-$dmg% Сил)';
         }
 
         if (sanity <= 0 || stamina <= 0) {
@@ -504,6 +530,7 @@ class GameState extends ChangeNotifier {
       notifyListeners();
     }
 
+
     _saveAll();
   }
 
@@ -515,11 +542,16 @@ class GameState extends ChangeNotifier {
 
     try {
       pocketArtifacts.removeWhere((a) => a.id == art.id);
+      lastActionSuccess = true;
 
       if (art.id == 'art_shawarma') {
         stamina = min(100, stamina + 25);
+        lastActionFeedback = 'Использован: ${art.name} (+25% Сил)';
       } else if (art.id == 'art_valerian') {
         sanity = min(100, sanity + 25);
+        lastActionFeedback = 'Использован: ${art.name} (+25% Рассудка)';
+      } else {
+        lastActionFeedback = 'Применён артефакт: ${art.name}';
       }
 
       if (currentCard!.isBoss && currentCard!.solveArtifactId == art.id) {
@@ -537,10 +569,6 @@ class GameState extends ChangeNotifier {
   }
 
   Future<void> _advanceAfterSuccess() async {
-    try {
-      await _ads.onRunOrStageFinished().timeout(const Duration(seconds: 2));
-    } catch (_) {}
-
     if (isEndlessMode) {
       if (endlessWave > bestEndlessWave) {
         bestEndlessWave = endlessWave;
@@ -548,6 +576,9 @@ class GameState extends ChangeNotifier {
       if (endlessWave % 5 == 0) {
         tokens += 2;
         if (endlessWave >= 10) _incAch('hidden_endless_110', 110);
+        try {
+          await _ads.onRunOrStageFinished().timeout(const Duration(seconds: 2));
+        } catch (_) {}
       }
       endlessWave++;
       _drawCardForLevel(101);
@@ -574,6 +605,9 @@ class GameState extends ChangeNotifier {
 
       isStageVictory = true;
       AudioService().playSfx('sfx_win.mp3');
+      try {
+        await _ads.onRunOrStageFinished().timeout(const Duration(seconds: 2));
+      } catch (_) {}
     } else {
       currentLevel++;
       _drawCardForLevel(currentLevel);
