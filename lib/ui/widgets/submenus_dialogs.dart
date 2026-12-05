@@ -336,6 +336,13 @@ class DefeatSubmenuDialog extends StatelessWidget {
     final state = context.watch<GameState>();
     final isVk = VkSocialService().isVkPlatform;
 
+    // Защита от пустой строки, если поражение наступило на 1-м шаге
+    final reasonText = state.defeatReason.trim().isNotEmpty
+        ? state.defeatReason
+        : (state.sanity <= 0
+            ? 'Перекуп в переходе так качественно вас заболтал, что вы купили банку вчерашнего воздуха и ушли жить к енотам!'
+            : 'Вы так резво убегали от теней в переходе, что уснули на лавочке до утра и проснулись без кроссовок!');
+
     return _StyledSubmenuShell(
       headerIcon: Icons.heart_broken_rounded,
       title: state.isEndlessMode
@@ -370,14 +377,15 @@ class DefeatSubmenuDialog extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Container(
-            padding: const EdgeInsets.all(10),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: const Color(0xFF1E2634),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: const Color(0xFF333D4F)),
             ),
             child: Text(
-              state.defeatReason,
+              reasonText,
               style: const TextStyle(
                 fontSize: 12,
                 color: Color(0xFFE2E8F0),
@@ -445,6 +453,7 @@ class DefeatSubmenuDialog extends StatelessWidget {
     );
   }
 }
+
 
 /// 4. НАСТРОЙКИ
 class SettingsSubmenuDialog extends StatelessWidget {
