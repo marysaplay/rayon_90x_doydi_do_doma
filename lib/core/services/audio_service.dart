@@ -14,18 +14,19 @@ class AudioService with WidgetsBindingObserver {
   bool _bgmPlaying = false;
   bool _bgmStartedOnce = false;
   bool _isAdMuted = false;
+  bool _isTutorialMuted = false;
   bool _isInBackground = false;
 
   bool musicEnabled = true;
   bool soundEnabled = true;
-  double musicVolume = 0.6;
-  double soundVolume = 0.85;
+  double musicVolume = 0.35;
+  double soundVolume = 0.55;
 
   Future<void> init({
     required bool music,
     required bool sound,
-    double musicVol = 0.6,
-    double soundVol = 0.85,
+    double musicVol = 0.35,
+    double soundVol = 0.55,
   }) async {
     if (_initialized) return;
     _initialized = true;
@@ -46,14 +47,39 @@ class AudioService with WidgetsBindingObserver {
     });
 
     // В Web (особенно iOS Safari) не дёргаем play() до первого тапа, чтобы не ловить NotAllowedError
-    if (!kIsWeb && musicEnabled && musicVolume > 0.01) {
+    if (!kIsWeb && musicEnabled && musicVolume > 0.01 && !_isTutorialMuted) {
+      await _startBgm();
+    }
+  }
+
+  /// Временное приглушение фоновой музыки на время первого обучения
+  Future<void> setTutorialMute(bool muted) async {
+    _isTutorialMuted = muted;
+    if (muted) {
+      try {
+        await _bgmPlayer.pause();
+      } catch (_) {}
+    } else if (musicEnabled &&
+        musicVolume > 0.01 &&
+        !_isAdMuted &&
+        !_isInBackground) {
+      if (_bgmStartedOnce) {
+        try {
+          await _bgmPlayer.resume();
+          return;
+        } catch (_) {}
+      }
       await _startBgm();
     }
   }
 
   /// Запуск музыки по первому касанию экрана (разблокировка автоплея в Safari и VK Web)
   Future<void> unlockOnFirstTap() async {
-    if (!musicEnabled || musicVolume <= 0.01 || _isAdMuted || _isInBackground) {
+    if (!musicEnabled ||
+        musicVolume <= 0.01 ||
+        _isAdMuted ||
+        _isTutorialMuted ||
+        _isInBackground) {
       return;
     }
     if (!_bgmPlaying) {
@@ -102,12 +128,18 @@ class AudioService with WidgetsBindingObserver {
 
   Future<void> resumeAfterAd() async {
     _isAdMuted = false;
-    if (musicEnabled && musicVolume > 0.01 && !_isInBackground) {
+    if (musicEnabled &&
+        musicVolume > 0.01 &&
+        !_isTutorialMuted &&
+        !_isInBackground) {
       try {
         await _bgmPlayer.resume();
         // Страховка для Safari: если после закрытия рекламного оверлея resume не запустил плеер
         await Future.delayed(const Duration(milliseconds: 120));
-        if (!_bgmPlaying && !_isAdMuted && !_isInBackground) {
+        if (!_bgmPlaying &&
+            !_isAdMuted &&
+            !_isTutorialMuted &&
+            !_isInBackground) {
           await _startBgm();
         }
       } catch (_) {
@@ -123,7 +155,7 @@ class AudioService with WidgetsBindingObserver {
       await _bgmPlayer.setVolume(musicVolume * 0.5);
       if (!musicEnabled) {
         await _bgmPlayer.pause();
-      } else if (!_isAdMuted && !_isInBackground) {
+      } else if (!_isAdMuted && !_isTutorialMuted && !_isInBackground) {
         if (_bgmStartedOnce) {
           await _bgmPlayer.resume();
         } else {
@@ -148,7 +180,7 @@ class AudioService with WidgetsBindingObserver {
     musicEnabled = value;
     if (!value) {
       await _bgmPlayer.pause();
-    } else if (!_isAdMuted && !_isInBackground) {
+    } else if (!_isAdMuted && !_isTutorialMuted && !_isInBackground) {
       if (_bgmStartedOnce) {
         await _bgmPlayer.resume();
       } else {
@@ -172,7 +204,10 @@ class AudioService with WidgetsBindingObserver {
       _sfxPlayer.stop();
     } else if (state == AppLifecycleState.resumed) {
       _isInBackground = false;
-      if (musicEnabled && musicVolume > 0.01 && !_isAdMuted) {
+      if (musicEnabled &&
+          musicVolume > 0.01 &&
+          !_isAdMuted &&
+          !_isTutorialMuted) {
         if (_bgmStartedOnce) {
           _bgmPlayer.resume();
         } else {

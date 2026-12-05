@@ -100,7 +100,7 @@ class GameState extends ChangeNotifier {
   int get _effectiveDifficultyLevel =>
       isEndlessMode ? (80 + endlessWave * 2) : currentLevel;
 
-    Future<void> init() async {
+      Future<void> init() async {
     try {
       vkProfile = await _vk
           .initAndAuthVk()
@@ -108,15 +108,23 @@ class GameState extends ChangeNotifier {
     } catch (_) {
       vkProfile = null;
     }
+
     await _loadAll();
+
+    // Инициализируем аудио с мягкой громкостью по умолчанию (35% музыка, 55% звуки)
     await AudioService().init(
       music: musicEnabled,
       sound: soundEnabled,
       musicVol: musicVolume,
       soundVol: soundVolume,
     );
+
+    // Глушим музыку на время обучения при первом запуске
+    await AudioService().setTutorialMute(!tutorialCompleted);
+
     notifyListeners();
   }
+
 
   Future<void> loginWithVk() async {
     try {
@@ -126,9 +134,18 @@ class GameState extends ChangeNotifier {
     } catch (_) {
       vkProfile = null;
     }
-    await _loadAll();
-    await AudioService().setMusicEnabled(musicEnabled);
-    AudioService().setSoundEnabled(soundEnabled);
+        await _loadAll();
+
+    await AudioService().init(
+      music: musicEnabled,
+      sound: soundEnabled,
+      musicVol: musicVolume,
+      soundVol: soundVolume,
+    );
+    await AudioService().setMusicVolume(musicVolume);
+    await AudioService().setSoundVolume(soundVolume);
+    await AudioService().setTutorialMute(!tutorialCompleted);
+
     notifyListeners();
   }
 
@@ -158,8 +175,8 @@ class GameState extends ChangeNotifier {
     hasBlackCat = prefs.getBool('${_prefix}black_cat') ?? false;
     musicEnabled = prefs.getBool('${_prefix}music') ?? true;
     soundEnabled = prefs.getBool('${_prefix}sound') ?? true;
-    musicVolume = prefs.getDouble('${_prefix}music_vol') ?? 0.6;
-    soundVolume = prefs.getDouble('${_prefix}sound_vol') ?? 0.85;
+    musicVolume = prefs.getDouble('${_prefix}music_vol') ?? 0.35;
+    soundVolume = prefs.getDouble('${_prefix}sound_vol') ?? 0.55;
     vibrationEnabled = prefs.getBool('${_prefix}vibro') ?? true;
 
     for (final p in PerkType.values) {
@@ -328,13 +345,15 @@ class GameState extends ChangeNotifier {
     } catch (_) {}
   }
 
-  void completeTutorial() {
+    void completeTutorial() {
     if (!tutorialCompleted) {
       tutorialCompleted = true;
+      AudioService().setTutorialMute(false);
       _saveAll();
       notifyListeners();
     }
   }
+
 
   void activateTutorialFlashlight() {
     flashlightActiveOnCard = true;
@@ -747,7 +766,7 @@ class GameState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> reviveOnBenchWithAd() async {
+    Future<bool> reviveOnBenchWithAd() async {
     if (usedSecondChance) return false;
     final ok = await _ads.showRewarded('revive_bench_$currentLevel');
     if (ok) {
@@ -755,11 +774,15 @@ class GameState extends ChangeNotifier {
       isRunDefeat = false;
       sanity = max(50, sanity);
       stamina = max(50, stamina);
+      lastActionSuccess = true;
+      lastActionFeedback = 'Очнулись на лавочке! Шкалы восстановлены до 50%';
       _drawCardForLevel(currentLevel);
       notifyListeners();
+      _saveAll();
     }
     return ok;
   }
+
 
   Future<void> doubleCoinsWithAd() async {
     final ok = await _ads.showRewarded('double_coins_$currentLevel');

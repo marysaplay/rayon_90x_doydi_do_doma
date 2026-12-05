@@ -9,6 +9,7 @@ import '../../core/services/platform_store.dart';
 import '../../core/services/vk_social_service.dart';
 import '../../providers/game_state.dart';
 import 'currency_bar.dart';
+import '../../core/services/ads_service.dart';
 
 class _StyledSubmenuShell extends StatelessWidget {
   final IconData headerIcon;
@@ -381,19 +382,55 @@ class DefeatSubmenuDialog extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           if (!state.usedSecondChance) ...[
-            _DialogActionButton(
-              icon: Icons.play_circle_fill_rounded,
-              label: 'Очнуться на лавочке (+50%)',
-              accentColor: const Color(0xFF38BDF8),
-              onTap: () async {
-                final ok = await state.reviveOnBenchWithAd();
-                if (ok && context.mounted) Navigator.of(context).pop();
+            StatefulBuilder(
+              builder: (context, setLocalState) {
+                final isAdLoading = AdsService().isAdShowing;
+                final errMsg = AdsService().lastErrorMessage;
+
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _DialogActionButton(
+                      icon: Icons.play_circle_fill_rounded,
+                      label: isAdLoading
+                          ? 'Загрузка рекламы...'
+                          : 'Очнуться на лавочке (+50%)',
+                      accentColor: const Color(0xFF38BDF8),
+                      onTap: isAdLoading
+                          ? null
+                          : () async {
+                              setLocalState(() {});
+                              final ok = await state.reviveOnBenchWithAd();
+                              if (!context.mounted) return;
+                              if (ok) {
+                                Navigator.of(context).pop();
+                              } else {
+                                setLocalState(() {});
+                              }
+                            },
+                    ),
+                    if (errMsg != null) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        errMsg,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: Color(0xFFFBBF24),
+                          fontWeight: FontWeight.w600,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ],
+                );
               },
             ),
             const SizedBox(height: 8),
           ],
+
           if (isVk) ...[
             _DialogActionButton(
+
               icon: state.sharedInCurrentRun
                   ? Icons.check_circle_rounded
                   : Icons.share_rounded,
