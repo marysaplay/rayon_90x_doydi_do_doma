@@ -19,7 +19,7 @@ class GameState extends ChangeNotifier {
   final Random _rnd = Random();
 
   static const String _cloudSaveKey = 'rayon90_progress_v1';
-  static const String vkGroupUrl = 'https://vk.ru/asyl_games';
+  static const String vkGroupUrl = 'https://vk.com/asyl_games';
 
   VkUserProfile? vkProfile;
 
