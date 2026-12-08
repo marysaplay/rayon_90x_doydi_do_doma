@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,7 +11,9 @@ import '../core/models/game_models.dart';
 import '../core/services/ads_service.dart';
 import '../core/services/audio_service.dart';
 import '../core/services/platform_store.dart';
+import '../core/services/vk_bridge_interop.dart';
 import '../core/services/vk_social_service.dart';
+
 
 class GameState extends ChangeNotifier {
   final PlatformStoreService _store = PlatformStoreService();
@@ -901,12 +904,15 @@ class GameState extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> openVkGroup() async {
-    final uri = Uri.parse(vkGroupUrl);
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {}
+  void openVkGroup() {
+  if (kIsWeb) {
+    openVkGroupUrl(vkGroupUrl);
+    return;
   }
+  final uri = Uri.parse(vkGroupUrl);
+  launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
 
   Future<void> openPrivacyPolicy() async {
     final uri = Uri.parse(vkGroupUrl);

@@ -4,3 +4,7 @@ Future<Map<String, dynamic>> sendVkBridgeMethod(
 ]) async {
   throw UnsupportedError('VK Bridge доступен только в Web-сборке');
 }
+
+void openVkGroupUrl(String url) {
+  throw UnsupportedError('openVkGroupUrl доступен только в Web-сборке');
+}
